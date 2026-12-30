@@ -137,6 +137,12 @@ test('a sweep stops a thirty-second short of a triangle, from either side', () =
   near(fall.normal[1], 1, 1e-9);
   near(t.trace([0, -100, 0], [0, 100, 0], MINS, [16, 62, 16]).end[1], -62 - SKIN, 1e-9);
 });
+test('a triangle of a shell stops what comes at its front and lets out what is behind it', () => {
+  // Wound to face up.
+  const t = solid([triangle([-500, 0, -500], [0, 0, 800], [500, 0, -500], true)]);
+  near(t.trace([0, 50, 0], [0, -100, 0], MINS, [16, 62, 16]).end[1], SKIN, 1e-9);
+  assert.equal(t.trace([0, -100, 0], [0, 200, 0], MINS, [16, 62, 16]).fraction, 1);
+});
 
 test('the rope arrives and hangs, and a swing keeps its speed', () => {
   const swing = (vel, bite, secs) => {

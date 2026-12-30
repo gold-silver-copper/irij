@@ -11,7 +11,7 @@ export const PITCH = 3584;
 export const FIELD = `
 const float PITCH = ${PITCH}.0, TAU = 6.28318530718, INSIDE = 1e-5;
 // This visit: the opening's own numbers, and the seed of all that lies past it.
-const float TILT = 0.27, FLARE = 90.0, SWELL = 22.0, REACH = 3390.0, DROP = 1110.0, PHASE = 0.6;
+const float TILT = 0.27, FLARE = 90.0, SWELL = 22.0, REACH = 3390.0, DROP = 1400.0, PHASE = 0.6;
 const uint SEED = 43u, ORBIT = SEED % 3u;
 
 struct Skin { float d, tone, glow; };
@@ -299,12 +299,21 @@ Skin ribbon(float across, float vertical, float width, float ends) {
   float line = 1.0 - smoothstep(0.0, 4.0, abs(u - width * 0.42));
   return Skin(max(max(slab, edge), ends), 0.77 + 0.12 * smoothstep(0.0, width, u) + 0.10 * max(line, rim), 0.28 * rim + 0.1 * line);
 }
-/** The chute under the neck: a gutter that takes the fall at its own slope and turns it along the spine below. */
+/**
+ * The chute under the neck: a gutter that takes the fall at its own slope and
+ * turns it along the spine below, then leaps along it, a kicker and a landing
+ * to each gap, from side to side, and off the end toward the next world.
+ */
 Skin chute(vec3 p) {
-  float run = -p.z - 1270.0, u = clamp(run, 0.0, 507.0), across = abs(p.x), width = 45.0 + 50.0 * smoothstep(0.0, 260.0, run) - 60.0 * smoothstep(1300.0, 2000.0, run);
-  float over = p.y + 800.0 + 1.05 * u - 0.000981 * u * u + 0.055 * max(run - 507.0, 0.0) - 1.5 * across;
-  float edge = (across - width) * 0.96, rim = smoothstep(-9.0, -1.0, edge), rib = 1.0 - smoothstep(0.0, 3.0, abs(fract(run / 80.0) - 0.5) * 80.0);
-  return Skin(max(smax((abs(over + 20.0) - 20.0) * 0.47, edge, 14.0), max(-run, run - 2930.0)), 0.42 + 0.12 * smoothstep(0.0, width, across) + 0.1 * max(rim, rib), 0.28 * rim + 0.1 * rib);
+  float run = -p.z - 1270.0, u = clamp(run, 0.0, 507.0), leap = clamp(floor((run - 2150.0) / 1100.0), 0.0, 4.0), from = run - 2700.0 - 1100.0 * leap, off = abs(from);
+  // A landing stands well under its kicker, so that the slow come down on it too.
+  float lip = clamp(1.0 - (off - 55.0) / 220.0, 0.0, 1.0), high = (from < 0.0 ? 45.0 : 5.0) * lip * lip;
+  float way = (mod(leap, 2.0) < 1.0 ? 60.0 : -60.0) * smoothstep(4500.0, 5200.0, run) * cos(3.14159 * clamp((off - 250.0) / 600.0, 0.0, 1.0));
+  float across = abs(p.x - way), width = 45.0 + 50.0 * smoothstep(0.0, 260.0, run) - 60.0 * smoothstep(1300.0, 2000.0, run) + 30.0 * smoothstep(4300.0, 4900.0, run);
+  float over = p.y + 800.0 + 1.05 * u - 0.000942 * u * u + 0.095 * max(run - 507.0, 0.0) - high - 1.5 * across;
+  float edge = (across - width) * 0.96, ends = max(55.0 - off, max(-run, run - 7045.0));
+  float rim = smoothstep(-9.0, -1.0, max(edge, ends)), rib = 1.0 - smoothstep(0.0, 3.0, abs(fract(run / 80.0) - 0.5) * 80.0);
+  return Skin(max(smax((abs(over + 20.0) - 20.0) * 0.47, edge, 14.0), ends), 0.42 + 0.12 * smoothstep(0.0, width, across) + 0.1 * max(rim, rib), 0.28 * rim + 0.1 * rib);
 }
 /** What the ribbon lands on, a way bored through it. */
 Skin satellite(vec3 p, Skin best) {

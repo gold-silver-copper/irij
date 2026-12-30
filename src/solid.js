@@ -23,7 +23,7 @@ function piece(corners, normals, face) {
   const planes = new Float64Array(kept.length * 4);
   kept.forEach((n, i) => planes.set([...n, Math.max(...corners.map((c) => dot(n, c)))], i * 4));
   const bound = (f) => [0, 1, 2].map((k) => f(...corners.map((c) => c[k])));
-  return { planes, min: bound(Math.min), max: bound(Math.max), face };
+  return { planes, min: bound(Math.min), max: bound(Math.max), face, shell: false };
 }
 const both = (n) => [n, n.map((x) => -x)];
 
@@ -31,12 +31,12 @@ export function box(min, max) {
   return piece([min, max, [min[0], max[1], min[2]]], AXES.flatMap(both), false);
 }
 
-/** A triangle, or nothing if it has no area. */
-export function triangle(a, b, c) {
+/** A triangle, or nothing if it has no area. One of a `shell` round something solid stops only what comes at its front. */
+export function triangle(a, b, c, shell = false) {
   const n = unit(cross(sub(b, a), sub(c, a)));
   if (!n) return null;
   const edges = [sub(b, a), sub(c, b), sub(a, c)];
-  return piece([a, b, c], [n, ...AXES, ...edges.flatMap((e) => AXES.map((x) => cross(e, x)))].flatMap(both), true);
+  return Object.assign(piece([a, b, c], [n, ...AXES, ...edges.flatMap((e) => AXES.map((x) => cross(e, x)))].flatMap(both), true), { shell });
 }
 
 const NONE = [0, 0, 0];
@@ -62,7 +62,8 @@ export function sweep(pieces, a, delta, mins, maxs) {
 }
 
 /** Source's CM_ClipBoxToBrush, with what a surface of many small facets needs. */
-function clip({ planes, face }, a, delta, mins, maxs, t) {
+function clip({ planes, face, shell }, a, delta, mins, maxs, t) {
+  if (shell && delta[0] * planes[0] + delta[1] * planes[1] + delta[2] * planes[2] > 0) return;
   const far = Math.sqrt(dot(delta, delta)), slack = SLACK * far, graze = GRAZE * far;
   let enter = -1, leave = 1, last = -1, hit = -1, startOut = false, endOut = false;
   // The face the hull is a hair behind, and the one it comes at from in front.
