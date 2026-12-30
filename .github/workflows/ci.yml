@@ -1,0 +1,33 @@
+name: CI
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  laws:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - run: for f in $(git ls-files '*.js' '*.mjs'); do node --check "$f"; done
+      - run: node --test --test-reporter=spec tests/*.test.mjs
+  page:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - run: npm install --no-save --ignore-scripts playwright-core@1.56.1
+      # Under a path, as on a site it shares with others.
+      - run: |
+          mkdir _site && cp -R index.html style.css src _site/ && mkdir up && mv _site up/hyper-surf
+          python3 -m http.server 8000 --bind 127.0.0.1 --directory up &
+          sleep 1
+          node tests/page.mjs
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with: { name: pictures, path: pictures/ }
