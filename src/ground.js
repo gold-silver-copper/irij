@@ -174,7 +174,7 @@ class Solid {
         if (seen.has(t)) continue;
         seen.add(t);
         let p = this.pieces.get(t);
-        if (p === undefined) this.pieces.set(t, p = triangle(...[0, 1, 2].map((j) => this.point(this.indices[t + j]))));
+        if (p === undefined) this.pieces.set(t, p = triangle(...[0, 1, 2].map((j) => this.point(this.indices[t + j])), true));
         if (p) out.push(p);
       }
     }
