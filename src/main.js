@@ -111,7 +111,7 @@ async function begin() {
       });
       sound?.air(Math.hypot(...run.body.vel), Boolean(run.body.surf));
       const cell = (v) => Math.floor(v / METRE / PITCH + 0.5);
-      sound?.music(Math.abs(cell(run.body.pos[0]) * 3 + cell(run.body.pos[2])), Math.hypot(...run.body.vel));
+      sound?.music(Math.abs(cell(run.body.pos[0]) * 3 + cell(run.body.pos[2]) + 2 * cell(run.body.pos[1] * 2)), Math.hypot(...run.body.vel));
     }
     else if (!begun) drift.t += dt;
     zoom += Math.sign(down.has('ShiftLeft') - zoom) * Math.min(Math.abs(down.has('ShiftLeft') - zoom), dt / 0.2);

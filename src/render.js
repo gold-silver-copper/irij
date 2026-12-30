@@ -5,15 +5,17 @@
 
 import { METRE } from './body.js';
 import { tableShape } from './feathers.js';
-import { DECK, FIELD, PITCH, SUNWARD } from './field.js';
+import { DECK, DECKS, FIELD, PITCH, STOREY, SUNWARD } from './field.js';
 import { COVER, bind, cover, picture, program, settled, target, upload } from './gl.js';
 import { GRAIN, VIEW } from './ground.js';
 import { cross, sub, unit } from './vec.js';
 
 /** How far the world is seen (m), the nearest thing drawn, and how far off feathers are. */
-const FAR = 10000, NEAR = 0.1, AHEAD = 2900;
+const FAR = 8500, NEAR = 0.1, AHEAD = 2500;
 /** Where the rays set out: a little short of where the ground's chunks end. */
 const START = VIEW * 0.85;
+/** The most dots that are drawn. */
+const MOST = 3.2e6;
 const DEEP = '0.0078125';
 
 /**
@@ -27,9 +29,9 @@ const HOURS = [
   [[0.007, 0.014, 0.065], [0.022, 0.058, 0.19], [0.07, 0.24, 0.42], [1.6, 2.5, 3.4], [0.026, 0.052, 0.15], [0.12, 0.74, 1.0], 1.0],
   [[0.025, 0.14, 0.33], [0.15, 0.40, 0.54], [0.98, 0.70, 0.44], [6.0, 4.2, 2.3], [0.12, 0.24, 0.40], [0.20, 0.95, 0.64], 0.1],
 ];
-/** Which hour it is at a place: another two or three islands on, and never the same two ways round. */
-function hour(x, z) {
-  const at = 40 + (0.8 * x - z) / 5200 + 0.35 * Math.sin(x / 2900 + z / 4100), i = Math.floor(at), t = Math.min(1, Math.max(0, (at - i - 0.55) / 0.45)), u = t * t * (3 - 2 * t), [a, b] = [HOURS[i % 4], HOURS[(i + 1) % 4]];
+/** Which hour it is at a place: another a few islands on, over or under. */
+function hour(x, y, z) {
+  const at = 400 + (0.8 * x - z) / 5200 + y / 4600 + 0.35 * Math.sin(x / 2900 + z / 4100), i = Math.floor(at), t = Math.min(1, Math.max(0, (at - i - 0.55) / 0.45)), u = t * t * (3 - 2 * t), [a, b] = [HOURS[i % 4], HOURS[(i + 1) % 4]];
   const mix = (p, q) => p + (q - p) * u;
   return { colours: a.slice(0, 6).flatMap((c, k) => c.map((v, n) => mix(v, b[k][n]))), stars: mix(a[6], b[6]) };
 }
@@ -37,23 +39,32 @@ function hour(x, z) {
 // The light and the air, shared by all so that no join shows.
 const AIR = `
 uniform vec3 hours[6]; uniform float stars, time; uniform sampler2D grain;
-const float deck = ${DECK}.0;
+const float DECKS = ${DECKS}.0;
+/** The middle of the cloud nearest a height. */
+float deckAt(float y) { return ${DECK}.0 + DECKS * floor((y - ${DECK}.0) / DECKS + 0.5); }
 /** The sky without its small things. */
 vec3 dome(vec3 d) {
   float y = max(d.y, 0.0), s = max(dot(d, SUN), 0.0), to = 0.5 + 0.5 * dot(normalize(d.xz + 1e-5), normalize(SUN.xz));
   vec3 c = mix(mix(hours[1], hours[2], 0.30 + 0.70 * to * to), hours[1], smoothstep(0.0, 0.26, y));
   c = mix(c, hours[0], smoothstep(0.08, 0.70, y));
+  // Under one it goes down into the dark of the hour.
+  c = mix(c, hours[0] * 0.75 + hours[4] * 0.55 + hours[1] * 0.10, smoothstep(0.04, 0.75, -d.y));
   return c + hours[3] * (0.045 * pow(s, 7.0) + 0.10 * pow(s, 48.0) + 0.22 * pow(s, 420.0));
 }
-vec3 haze(vec3 d) { return dome(normalize(vec3(d.x, max(d.y, 0.0) * 0.5 + 0.015, d.z))); }
+vec3 haze(vec3 d) { return dome(normalize(vec3(d.x, d.y > 0.0 ? d.y * 0.5 + 0.015 : d.y * 0.8 + 0.015, d.z))); }
 float cloudy(vec2 p, float lod) {
   return textureLod(grain, p / 5200.0 + vec2(time * 0.0006, 0.0), max(lod - 1.5, 0.0)).r * 0.56 + textureLod(grain, p.yx / 1500.0 + 0.37, lod).r * 0.29 + textureLod(grain, p / 410.0 + vec2(0.0, time * 0.004), lod + 1.5).r * 0.15;
 }
-/** How high the cloud stands over a place. */
-float heap(vec2 p, float lod) { float n = cloudy(p, lod); return deck - 80.0 + 175.0 * smoothstep(0.30, 0.72, n) - 26.0 * (1.0 - n); }
+/** How high the cloud stands over its middle at a place. */
+float heap(vec2 p, float lod) { float n = cloudy(p, lod); return -84.0 + 180.0 * smoothstep(0.34, 0.72, n) - 26.0 * (1.0 - n); }
 /** What is seen of a place through the air and the cloud. */
 vec3 aired(vec3 c, vec3 d, float t, vec3 p) {
-  float f = 1.0 - exp(-pow(t / 5600.0, 1.5)), low = p.y < deck + 130.0 ? smoothstep(12.0, -55.0, p.y - heap(p.xz, log2(max(1.0, t / 400.0)))) : 0.0;
+  float f = 1.0 - exp(-pow(t / 5600.0, 1.5)), over = p.y - deckAt(p.y), low = 0.0;
+  if (abs(over) < 130.0) low = smoothstep(12.0, -55.0, over - heap(p.xz, log2(max(1.0, t / 400.0)))) * smoothstep(-130.0, -80.0, over);
+  // And from within one, all that is not close by.
+  vec3 from = p - d * t;
+  float in_ = from.y - deckAt(from.y);
+  if (abs(in_) < 130.0) low = max(low, smoothstep(15.0, -30.0, in_ - heap(from.xz, 0.0)) * smoothstep(-110.0, -80.0, in_) * (1.0 - exp(-t / 70.0)));
   return mix(mix(c, haze(d) * 0.92, f), hours[2] * 0.42 + hours[4] * 0.45 + haze(d) * 0.12, low * (1.0 - 0.6 * f));
 }
 `;
@@ -72,7 +83,7 @@ float line(float x, float gap, float wide) {
   return (1.0 - smoothstep(wide * 0.5 - f * 0.5, wide * 0.5 + f, to)) * min(1.0, wide / f) * (1.0 - smoothstep(gap * 0.25, gap * 0.6, f));
 }
 void main() {
-  float t = length(v), across = max(on.x, 0.0), s = on.y, edge = max(on.z, 0.0);
+  float t = length(v), across = max(on.x, 0.0), s = abs(on.y), edge = max(on.z, 0.0);
   vec3 d = v / t, m = normalize(n);
   if (dot(m, d) > 0.0) m = -m;
   float face = clamp(-dot(m, d), 0.0, 1.0), fresnel = 0.04 + 0.96 * pow(1.0 - face, 5.0);
@@ -91,6 +102,8 @@ void main() {
   vec3 glow = hours[5] * 1.25;
   float quill = 1.0 - smoothstep(0.10, 0.10 + max(0.25, fwidth(across)), across), rim = exp(-edge * 1.7) * 0.8 + (1.0 - smoothstep(0.18, 0.18 + max(0.15, fwidth(edge)), edge)) * 1.4;
   c += glow * (fine * 0.22 + main_ * 0.55 + quill * 1.3 + rim) * (on.w > 0.5 ? 0.35 : 1.0);
+  // In a climb bands of light go up, as fast as they carry one.
+  if (on.y > 0.0) { float wave = fract((s - across * 1.6 - time * 60.0) / 70.0); c += glow * (0.10 + 1.5 * pow(wave, 7.0)) * (on.w > 0.5 ? 0.3 : 1.0); }
   if (bite.w > 0.0) {
     float q = distance(v, bite.xyz), front = 26.0 * (1.0 - bite.w), wide = 0.16 + 0.012 * front;
     c += glow * 2.0 * bite.w * (1.0 - smoothstep(0.0, wide, abs(q - front)));
@@ -190,9 +203,7 @@ void main() {
   if (hidden) return;
   vec2 at = (gl_FragCoord.xy + jitter) / size * 2.0 - 1.0;
   vec3 d = normalize(ahead + right * at.x + up * at.y), c;
-  float t = ${START}.0, reach = ${FAR}.0, high = deck + 100.0, low = deck - 95.0;
-  // No further down than the cloud lets through.
-  if (d.y < 0.0) reach = min(reach, max((low - eye.y) / d.y, 0.0) + 1.0);
+  float t = ${START}.0, reach = ${FAR}.0;
   vec3 p = local, n = vec3(0.0);
   float cell = 8.0, e = 1.0, sun = 1.0, u = 0.0;
   vec2 taps = vec2(0.0);
@@ -217,7 +228,7 @@ void main() {
     } else {
       sun = min(sun, clamp(0.5 + 4.0 * s.d / u, 0.0, 1.0));
       u += max(s.d * 1.2, cell);
-      if (sun <= 0.0 || u > 1100.0 || ++phase > 26) break;
+      if (sun <= 0.0 || u > 1100.0 || ++phase > (t < 2500.0 ? 22 : 13)) break;
     }
   }
   if (phase > 0) {
@@ -226,18 +237,21 @@ void main() {
     c = aired(c, d, t, eye + d * t);
   } else { t = ${FAR}.0; c = sky(d); }
   // The sea of cloud: through its depth in a few strides, each begun at another place.
-  float from = d.y < 0.0 ? max((high - eye.y) / d.y, 0.0) : eye.y > high ? 1e9 : 0.0, to = d.y < 0.0 ? (low - eye.y) / d.y : (high - eye.y) / max(d.y, 1e-4);
-  to = min(min(to, t), ${FAR}.0);
+  // The first cloud the ray comes to, down or up.
+  float under = ${DECK}.0 + DECKS * floor((eye.y - ${DECK - 95}.0) / DECKS), deck = d.y >= 0.0 && eye.y > under + 100.0 ? under + DECKS : under;
+  float steep = abs(d.y) < 1e-4 ? 1e-4 : d.y, t0 = (deck - 95.0 - eye.y) / steep, t1 = (deck + 100.0 - eye.y) / steep, from = max(min(t0, t1), 0.0), to = min(max(t0, t1), t);
   if (from < to) {
-    const int STRIDES = 20;
+    const int STRIDES = 16;
     float left = 1.0, step_ = (to - from) / float(STRIDES), begin = fract(hash(gl_FragCoord.xy) + dice), seen = 0.0, weight = 0.0;
     vec3 sum = vec3(0.0);
     for (int i = 0; i < STRIDES && left > 0.02; i++) {
       float u = from + (float(i) + begin) * step_, lod = log2(max(1.0, u * pixel * 0.35));
       vec3 p = eye + d * u;
-      float top_ = heap(p.xz, lod), in_ = top_ - p.y;
+      float top_ = heap(p.xz, lod), in_ = top_ - (p.y - deck);
       if (in_ <= 0.0) continue;
       float thick = 1.0 - exp(-min(in_, 60.0) * step_ * 0.0011), light = clamp(0.55 + (top_ - heap(p.xz + SUN.xz * 90.0, lod)) / 70.0, 0.0, 1.0) * exp(-in_ * 0.012);
+      // From under, it is the low sun on its belly that is seen.
+      if (d.y > 0.0) light = 0.25 + 0.6 * clamp((heap(p.xz + SUN.xz * 90.0, lod) - top_) / 70.0 + 0.5, 0.0, 1.0);
       vec3 col = mix(hours[4] * 0.80 + hours[1] * 0.22, hours[2] * 0.72 + hours[3] * 0.085, light) + hours[3] * 0.035 * pow(max(dot(d, SUN), 0.0), 6.0);
       float f = 1.0 - exp(-pow(u / 5600.0, 1.5));
       sum += mix(col, haze(d) * 0.92, f) * thick * left; seen += u * thick * left; weight += thick * left;
@@ -351,7 +365,7 @@ export class Renderer {
     const gl = canvas.getContext('webgl2', { antialias: false, depth: false, alpha: false, powerPreference: 'high-performance' });
     if (!gl) throw new Error('This browser has no WebGL2.');
     if (!gl.getExtension('EXT_color_buffer_float') && !gl.getExtension('EXT_color_buffer_half_float')) throw new Error('This graphics card cannot draw in half floats.');
-    Object.assign(this, { canvas, gl, frame: 0, was: null, share: 0.6, slow: 0, quick: 0, sizes: '', time: 0 });
+    Object.assign(this, { canvas, gl, frame: 0, was: null, share: 0.5, slow: 0, quick: 0, sizes: '', time: 0 });
     this.near = program(gl, NEAR_V, NEAR_F, ['at', 'way', 'where_']);
     this.far = program(gl, COVER, FAR_F);
     this.join = program(gl, COVER, JOIN_F);
@@ -367,7 +381,7 @@ export class Renderer {
     gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 28, 0);
     gl.vertexAttribPointer(1, 4, gl.FLOAT, false, 28, 12);
     gl.bindVertexArray(null);
-    this.meshes = new Map([['table', upload(gl, tableShape())]]);
+    this.meshes = new Map([['table', [Object.assign(upload(gl, tableShape()), { mid: [0, 170, 0], round: 12 })]]]);
   }
 
   /** Waits for every program, these and the ground's, and makes the cloud's noise. */
@@ -416,42 +430,50 @@ export class Renderer {
     if (dt > 0.2) return;
     this.slow = this.slow * 0.9 + (dt > 0.0215 ? 0.1 : 0);
     this.quick = dt < 0.0185 ? this.quick + dt : 0;
-    if (this.slow > 0.6 && this.share > 0.25) { this.share = Math.max(0.25, this.share * 0.85); this.slow = 0; this.quick = -8; }
+    if (this.slow > 0.28 && this.share > 0.2) { this.share = Math.max(0.2, this.share * 0.88); this.slow = 0; this.quick = -8; }
     if (this.quick > 4 && this.share < 0.8) { this.share = Math.min(0.8, this.share * 1.08); this.quick = 0; }
   }
 
-  /** The feathers of the ways round about, a way's made at a time as they come and let go as they pass. */
+  /** The feathers round about, a few made at a time as they come and let go as they pass. */
   feathers(eye, all) {
-    const { gl, meshes } = this, seen = new Set(['table']), ways = Math.ceil(AHEAD / PITCH) + 1;
-    let made = 0;
-    for (const axis of [0, 1]) {
-      const [across, along] = axis ? [eye[2], eye[0]] : [eye[0], eye[2]], [l, n] = [Math.round(across / PITCH), Math.floor(along / PITCH)];
-      for (let i = l - ways; i <= l + ways; i++) for (let j = n - ways; j <= n + ways; j++) {
-        if (Math.hypot(i * PITCH - across, Math.max(j * PITCH - along, along - (j + 1) * PITCH, 0)) > AHEAD) continue;
-        const key = `${axis} ${i} ${j}`;
-        if (!meshes.has(`${key} 0`) && !meshes.has(key) && made++ < 2) {
-          const shapes = all.way(axis, i, j).map((f) => f.shape());
-          meshes.set(key, null);
-          shapes.forEach((s, k) => meshes.set(`${key} ${k}`, upload(gl, s)));
-        }
-        seen.add(key);
+    const { gl, meshes } = this, ways = Math.ceil(AHEAD / PITCH) + 1, storeys = Math.ceil(AHEAD / STOREY);
+    // Looked for anew only when one has gone some way, or some are still to be made.
+    if (!this.looked || Math.hypot(...sub(eye, this.looked)) > 60) {
+      this.looked = eye;
+      this.wanted = [];
+      const k0 = Math.floor(eye[1] / STOREY), reach = Array.from({ length: 2 * ways + 1 }, (_, i) => i - ways);
+      for (let k = k0 - storeys; k <= k0 + storeys; k++) for (const axis of [0, 1, 2]) for (const i of reach) for (const j of reach) {
+        const off = k & 1 ? PITCH / 2 : 0, [across, along] = axis === 1 ? [eye[2] - off, eye[0] - off] : [eye[0] - off, eye[2] - off], line = Math.round(across / PITCH) + i, n = (axis === 2 ? Math.round : Math.floor)(along / PITCH) + j;
+        const over = k * STOREY + (axis === 2 ? STOREY / 2 : 112) - eye[1], aside = line * PITCH - across, on = axis === 2 ? n * PITCH - along : Math.max(n * PITCH - along, along - (n + 1) * PITCH, 0);
+        const far = Math.hypot(over * 1.15, aside, on);
+        if (far < AHEAD) this.wanted.push({ key: `${axis} ${line} ${n} ${k}`, at: [axis, line, n, k], far });
       }
+      this.wanted.sort((a, b) => a.far - b.far);
+      const keep = new Set(this.wanted.map((w) => w.key));
+      for (const [key, held] of meshes) if (key !== 'table' && !keep.has(key)) { for (const m of held) { gl.deleteVertexArray(m.vao); gl.deleteBuffer(m.b); } meshes.delete(key); }
     }
-    const ours = (key) => seen.has(key) || seen.has(key.split(' ').slice(0, 3).join(' '));
-    for (const [key, m] of meshes) if (!ours(key)) { if (m) { gl.deleteVertexArray(m.vao); gl.deleteBuffer(m.b); } meshes.delete(key); }
-    return [...meshes.values()].filter(Boolean);
+    let made = 0;
+    for (const w of this.wanted) {
+      if (meshes.has(w.key)) continue;
+      meshes.set(w.key, all.way(...w.at).map((f) => {
+        const from = f.at(0), to = f.at(f.long), mid = [(from.x + to.x) / 2, (f.low + f.high) / 2, (from.z + to.z) / 2];
+        return Object.assign(upload(gl, f.shape()), { mid, round: Math.hypot(f.long / 2, (f.high - f.low) / 2, f.wide + 45) });
+      }));
+      if (++made === 2) break;
+    }
+    return [...meshes.values()].flat();
   }
 
   /** `eye` in units; `lines` are strips of points from it, in units too, each with a width and a colour; `vel` is the body's. */
   draw({ eye: units, yaw, pitch, fov, lines, bite, vel, world }) {
-    const { gl, canvas } = this, k = Math.min(devicePixelRatio || 1, 1.5);
+    const { gl, canvas } = this, k = Math.min(devicePixelRatio || 1, 1.5, Math.sqrt(MOST / (canvas.clientWidth * canvas.clientHeight || 1)));
     const w = Math.round(canvas.clientWidth * k), h = Math.round(canvas.clientHeight * k);
     if (!w || !h) return;
     this.fit(w, h);
     const { t } = this, eye = units.map((v) => v / METRE), [sy, cy, sp, cp] = [Math.sin(yaw), Math.cos(yaw), Math.sin(pitch), Math.cos(pitch)];
     const r = [cy, 0, sy], u = [-sy * sp, cp, cy * sp], f = [sy * cp, sp, -cy * cp], tall = Math.tan(fov / 2), wide = (tall * w) / h;
     const reach = 6000, z = (reach + NEAR) / (reach - NEAR), q = (-2 * reach * NEAR) / (reach - NEAR);
-    const view = [0, 1, 2].flatMap((i) => [r[i] / wide, u[i] / tall, f[i] * z, f[i]]).concat([0, 0, q, 0]), now = hour(eye[0], eye[2]), home = eye.map((v) => Math.floor(v / PITCH));
+    const view = [0, 1, 2].flatMap((i) => [r[i] / wide, u[i] / tall, f[i] * z, f[i]]).concat([0, 0, q, 0]), now = hour(...eye), home = eye.map((v) => Math.floor(v / PITCH));
     const use = (it) => {
       gl.useProgram(it.p);
       if (it.at.hours) gl.uniform3fv(it.at.hours, now.colours);
@@ -472,7 +494,11 @@ export class Renderer {
     use(this.near);
     gl.uniform4fv(this.near.at.bite, bite ? [...bite.at.map((v, i) => v / METRE - eye[i]), bite.left] : [0, 0, 0, 0]);
     bind(gl, this.near.at, { grain: this.grain });
+    // The sides of what is seen, each a plane through the eye.
+    const sides = [[r, wide, 1], [r, wide, -1], [u, tall, 1], [u, tall, -1]].map(([a, k, way]) => unit(f.map((v, i) => v * k + a[i] * way)));
     for (const m of this.feathers(eye, world.feathers)) {
+      const to = sub(m.mid, eye);
+      if (sides.some((a) => a[0] * to[0] + a[1] * to[1] + a[2] * to[2] < -m.round)) continue;
       gl.uniform3fv(this.near.at.base, sub(m.base, eye));
       gl.bindVertexArray(m.vao);
       gl.drawArrays(gl.TRIANGLES, 0, m.n);
@@ -480,8 +506,6 @@ export class Renderer {
     use(this.stone);
     gl.uniform4fv(this.stone.at.bite, bite ? [...bite.at.map((v, i) => v / METRE - eye[i]), bite.left] : [0, 0, 0, 0]);
     bind(gl, this.stone.at, { grain: this.grain });
-    // The sides of what is seen, each a plane through the eye.
-    const sides = [[r, wide, 1], [r, wide, -1], [u, tall, 1], [u, tall, -1]].map(([a, k, way]) => unit(f.map((v, i) => v * k + a[i] * way)));
     for (const c of world.ground.shown) {
       const low = c.corner.map((v, i) => v - eye[i]), half = c.side / 2 + c.cell, mid = low.map((v) => v + c.side / 2);
       if (sides.some((a) => a[0] * mid[0] + a[1] * mid[1] + a[2] * mid[2] < -half * (Math.abs(a[0]) + Math.abs(a[1]) + Math.abs(a[2])))) continue;

@@ -32,11 +32,12 @@ export class Run {
     this.was = { pos: this.body.pos, eye: this.body.eye };
     if (ask.letGo) this.hook.letGo();
     if (ask.throw) this.hook.throw(this.eye, aim(ask.yaw, ask.pitch));
-    const cloud = this.world.cloud?.(this.body, this.cv.tick), bit = this.hook.tick(this.world, this.body, this.cv.tick);
+    const cloud = this.world.cloud?.(this.body, ask.duck, this.cv.tick), bit = this.hook.tick(this.world, this.body, this.cv.tick);
     const flew = !this.body.surf && !this.body.ground, did = this.body.step(this.world, ask, this.cv);
     // Where a ride began is where one can go back to.
     if (flew && this.body.surf && cloud === null) this.mark = { pos: this.was.pos, vel: this.body.vel, yaw: ask.yaw };
     if (cloud === 'held') this.back();
+    this.world.climb?.(this.body, this.cv.tick);
     const thrown = this.world.crease?.(this.body, ask.yaw, this.cv.tick) ?? false;
     return { bit, cloud, thrown, ...did };
   }

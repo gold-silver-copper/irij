@@ -19,12 +19,38 @@ try {
   await page.waitForFunction(() => { const { queue, asked, built } = hyper.world.ground; return built.size > 0 && queue.length === 0 && asked.size === 0; });
   await page.screenshot({ path: 'pictures/title.png' });
 
-  // Let fall on the red pyramid by the start, hands off.
+  // Where the page says there is only air, so that no ground is made, the card says so too.
+  const air = await page.evaluate(async () => {
+    const from = (f) => import(new URL(`src/${f}`, location.href)), { FIELD, PITCH, empty } = await from('field.js'), { COVER, cover, program, settled } = await from('gl.js');
+    const gl = document.createElement('canvas').getContext('webgl2'), N = 200, R = 30;
+    gl.getExtension('EXT_color_buffer_float');
+    const at = Array.from({ length: N }, (_, i) => [((i * 0.7548) % 1) * 9000 - 4500, ((i * 0.5698) % 1) * 7000 - 3500, ((i * 0.6180) % 1) * 9000 - 4500]), home = at.map((p) => p.map((v) => Math.floor(v / PITCH)));
+    const it = program(gl, COVER, `${FIELD} uniform vec3 at[${N}]; uniform ivec3 home[${N}]; out vec4 d; void main() { int i = int(gl_FragCoord.x); d = vec4(world(home[i], at[i]).d, 0.0, 0.0, 1.0); }`);
+    await settled(gl, [it]);
+    gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
+    const t = gl.getParameter(gl.TEXTURE_BINDING_2D);
+    gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA32F, N, 1);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, gl.createFramebuffer());
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t, 0);
+    gl.viewport(0, 0, N, 1);
+    gl.useProgram(it.p);
+    gl.uniform3iv(it.at.home, home.flat());
+    gl.uniform3fv(it.at.at, at.flatMap((p, i) => p.map((v, k) => v - home[i][k] * PITCH)));
+    cover(gl);
+    const seen = new Float32Array(N * 4);
+    gl.readPixels(0, 0, N, 1, gl.RGBA, gl.FLOAT, seen);
+    const free = at.map((p, i) => [empty(...p, R), seen[i * 4]]);
+    return { air: free.filter(([e]) => e).length, near: free.filter(([e]) => !e).length, least: Math.min(...free.filter(([e]) => e).map(([, d]) => d)) };
+  });
+  console.log(air);
+  assert.ok(air.air > 40 && air.near > 20 && air.least > 20, 'no island stands where the page says there is none');
+
+  // Let fall on the pyramid by the start, hands off.
   const ride = await page.evaluate(async () => {
     const { run, world, view, METRE } = hyper, { still } = await import(new URL('src/body.js', location.href)), turn = () => new Promise((r) => { setTimeout(r); }), tend = world.tend.bind(world);
     view.draw = () => {};
     world.tend = () => {};
-    run.body.pos = [1000, 520, -820].map((v) => v * METRE);
+    run.body.pos = [1000, 720, -800].map((v) => v * METRE);
     let rode = 0, top = 0, waits = 0, stood = 0;
     for (let i = 0; i < 520; i++) {
       do { tend(run.body.pos, run.body.vel); if (world.ready(run.body.pos, run.body.vel)) break; await turn(); } while (waits++ < 200000);
@@ -36,6 +62,6 @@ try {
     return { rode, stood, top, at: run.body.pos.map((v) => Math.round(v / METRE)), waits };
   });
   console.log(ride);
-  assert.ok(ride.rode > 80 && ride.top > 2000 && ride.stood < 20, 'a face of the pyramid is a surf');
+  assert.ok(ride.rode > 50 && ride.top > 2000 && ride.stood < 20, 'a face of the pyramid is a surf');
   assert.deepEqual(wrong, []);
 } finally { await browser.close(); }

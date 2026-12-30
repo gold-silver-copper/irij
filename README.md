@@ -9,11 +9,14 @@ nothing to build or install.
 
 ## What there is
 
-The movement (Counter-Strike: Source's, step by step), the hook, and the world: seventeen kinds of fractal, one to a cell
-of a lattice without end. Those with flat faces stand on a corner, so that every face of them is a surf; their finest
-detail is paint, not holes. Feathers, ridges with two steep faces, lead between them. Threads of light run over what can
-be ridden. The cloud throws back who falls into it, no crease holds anyone, and the hours lie side by side: ride on and
-the evening becomes dusk, night or dawn.
+The movement (Counter-Strike: Source's, step by step), the hook, and the world: seventeen kinds of fractal, hung in the
+air in storeys without end, up and down as well as to every side. Those with flat faces stand on a corner, so that every
+upward face of them is a surf; their finest detail is paint, not holes. Threads of light run over what can be ridden.
+
+Feathers, ridges with two steep faces, lead between them. From the crossings some climb to the storey above, and the
+light that goes up them carries who rides them; down them it is a fall of 900 m. Under every fourth storey lies a sea of
+cloud, which throws back who falls into it and lets through who ducks. No crease holds anyone. The hours lie side by side
+over all of it: ride on, or up, and the evening becomes dusk, night or dawn.
 
 The islands are one GLSL function, `src/field.js`. The graphics card cuts the ground near the player from it into
 triangles, which are drawn and ridden alike, and marches rays through the same function for all that lies farther off.

@@ -6,7 +6,7 @@
 // An octree over all of space: cells of 2 m near, 4 and then 8 m farther off.
 
 import { METRE } from './body.js';
-import { FIELD, PITCH } from './field.js';
+import { FIELD, PITCH, empty } from './field.js';
 import { COVER, bind, cover, packed, picture, program, target } from './gl.js';
 import { triangle } from './solid.js';
 
@@ -18,7 +18,7 @@ const REFINE = 2;
 const SIDE = CELL * CELLS;
 /** Corners and cells along a chunk with a cell more all round, so that no crack shows between coarse and fine. */
 const CORNERS = CELLS + 3, ACROSS = CELLS + 2;
-const BATCH = 32, BATCHES = 3;
+const BATCH = 6, BATCHES = 3;
 /** A cell in the steps a vertex is kept in. */
 export const GRAIN = 3640;
 
@@ -214,6 +214,12 @@ export class Ground {
       const [level, x, y, z] = stack.pop();
       if (level && away(level, x, y, z, eye) < REFINE * (SIDE << level)) for (let i = 0; i < 8; i++) stack.push([level - 1, x * 2 + (i & 1), y * 2 + ((i >> 1) & 1), z * 2 + (i >> 2)]);
       else wanted.set(keyOf(level, x, y, z), { level, at: [x, y, z], due: Math.min(away(level, x, y, z, ahead), away(level, x, y, z, eye)) });
+    }
+    // Where there is only air there is nothing to ask the card for.
+    for (const [key, { level, at }] of wanted) {
+      if (this.built.has(key) || this.asked.has(key)) continue;
+      const s = SIDE << level, corner = at.map((v) => v * s);
+      if (empty(...corner.map((v) => v + s / 2), s * 0.87 + (CELL << level) * 2)) this.built.set(key, { level, at, cell: CELL << level, corner, side: s, mesh: null, shape: null, solid: null });
     }
     this.wanted = wanted;
     this.queue = [...wanted].filter(([key]) => !this.built.has(key) && !this.asked.has(key)).sort((a, b) => b[1].due - a[1].due);

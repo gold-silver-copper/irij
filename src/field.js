@@ -2,30 +2,46 @@
 // its paint. It is GLSL and nothing else, so the ground that is ridden and the
 // horizon that is seen are made by the same lines.
 //
-// Metres, y up. Islands of fractal stand in a sea of cloud, one to a cell of a
-// square lattice that goes on every way, of seventeen kinds. Those with flat
+// Metres, y up. Islands of fractal hang in the air, of seventeen kinds, in
+// storeys that go on every way, up and down too, with a sea of cloud under
+// every fourth. Those with flat
 // faces stand on a corner, which puts every face of them at 54.7 degrees: a
 // surf. A place is a cell, in whole numbers, and an offset from its corner, so
 // far out is as fine as near.
 
 /** The side of a cell (m). Whole chunks fit in it. */
 export const PITCH = 1792;
-/** The cloud's middle. */
-export const DECK = -20;
-const SEED = 20803, times = (a, b) => Math.imul(a, b) >>> 0;
-/** A number from 0 to 1 for three whole ones, as the card has it. */
-export function roll(x, y, z, salt = 0) {
+/** From one storey to the next, and how far over a storey's foot its islands' middles are. */
+export const STOREY = PITCH / 2, MIDDLE = 170;
+/** A cloud's middle, and how far up the next one is. */
+export const DECK = -20, DECKS = STOREY * 4;
+const SEED = 29312, REACH = 640, STRAYS = 55, HALO = { wide: 170, high: 260 - MIDDLE, thick: 4 }, times = (a, b) => Math.imul(a, b) >>> 0;
+/** 32 bits for three whole numbers, as the card has them. */
+function bitsOf(x, y, z, salt) {
   let h = (times(x, 0x8DA6B343) ^ times(y, 0xD8163841) ^ times(z, 0xCB1AB31F) ^ times(SEED + salt, 0x27D4EB2F)) >>> 0;
   h = times((h ^ (h >>> 15)) >>> 0, 0x2C1B3C6D);
   h = times((h ^ (h >>> 12)) >>> 0, 0x297A2D39);
-  return ((h ^ (h >>> 15)) >>> 8) / 16777216;
+  return (h ^ (h >>> 15)) >>> 0;
+}
+/** A number from 0 to 1 for three whole ones. */
+export const roll = (x, y, z, salt = 0) => (bitsOf(x, y, z, salt) >>> 8) / 16777216;
+/** Whether there is nothing but air within `r` metres of a place; `r` is less than the least room between two cells' islands. */
+export function empty(x, y, z, r) {
+  for (const i of [0, 1]) {
+    const p = [x, y - MIDDLE + PITCH / 2, z].map((v) => v - (i * PITCH) / 2), id = p.map((v) => Math.floor(v / PITCH)), l = p.map((v, k) => v - (id[k] + 0.5) * PITCH);
+    const b = bitsOf(...id, i * 2), m = bitsOf(...id, 1 + i * 2), size = 0.62 + (0.38 * ((b >>> 8) & 255)) / 255;
+    if (m & 3 && Math.hypot(...l.map((v, k) => v - (((m >>> [8, 16, 12][k]) & 255) / 127.5 - 1) * STRAYS)) < REACH * size + r) return false;
+    const [a, c] = [0, 2].map((k) => l[k] - (l[k] > 0 ? 0.5 : -0.5) * PITCH);
+    if ((bitsOf(id[0] + (l[0] > 0), id[1], id[2] + (l[2] > 0), 7 + i) & 7) === 0 && Math.abs(Math.hypot(a, c) - HALO.wide) < r + 6 && Math.abs(l[1] - HALO.high) < r + 6) return false;
+  }
+  return true;
 }
 /** Where the sun stands. */
 export const SUNWARD = [0.30, 0.17, -1];
 
 export const FIELD = `
 const uint SEED = ${SEED}u;
-const float PITCH = ${PITCH}.0, TAU = 6.28318530718, INSIDE = 1e-5, REACH = 640.0;
+const float PITCH = ${PITCH}.0, TAU = 6.28318530718, INSIDE = 1e-5, REACH = ${REACH}.0;
 const vec3 SUN = normalize(vec3(${SUNWARD.map((v) => v.toFixed(2)).join(', ')}));
 struct Skin { float d, tone, glow; };
 
@@ -357,35 +373,43 @@ Skin island(int kind, vec3 q, float habit) {
   return spires(q);
 }
 
-/** The world at 'at' metres from the corner of cell 'home'. The third number of a cell is nothing: the lattice is flat. */
+/** The world at 'at' metres from the corner of cell 'home'. */
 Skin world(ivec3 home, vec3 at) {
-  vec2 step_ = floor(at.xz / PITCH), l = at.xz - (step_ + 0.5) * PITCH;
-  ivec3 id = ivec3(home.x + int(step_.x), 0, home.z + int(step_.y));
-  float height = float(home.y) * PITCH + at.y;
-  uint bits = bitsOf(id, SEED), more = bitsOf(id, SEED + 1u);
-  float habit = float(bits & 255u) / 255.0, size = 0.62 + 0.38 * float((bits >> 8u) & 255u) / 255.0, up = float((bits >> 16u) & 255u) / 255.0, turn = float(bits >> 24u) / 255.0 * TAU;
-  // One in four floats clear of the cloud.
-  vec3 p = vec3(l.x, height - ((more & 3u) == 0u ? 560.0 + 260.0 * up : 40.0 + 270.0 * up), l.y) - vec3(float((more >> 8u) & 255u) / 127.5 - 1.0, 0.0, float((more >> 16u) & 255u) / 127.5 - 1.0) * 80.0;
-  p.xz = mat2(cos(turn), sin(turn), -sin(turn), cos(turn)) * p.xz;
-  // No other cell's island comes nearer than this.
-  Skin best = Skin(PITCH * 0.5 - max(abs(l.x), abs(l.y)) + 165.0, 0.0, 0.0);
-  float bound = length(p) - REACH * size;
-  if (bound < best.d) {
-    if (bound > 60.0) best.d = bound;
-    else {
-      Skin rock = island(int(((more >> 2u) % 22u) % 17u), p / size, habit);
-      rock.d = max(rock.d * size * 0.94, bound);
-      // Its paint: one of six, and a slow change over the whole of it.
-      rock.tone = float((more >> 24u) % 6u) + clamp(0.10 + 0.62 * clamp(rock.tone, 0.0, 1.0) + 0.20 * clamp(0.5 + p.y / (REACH * size * 2.0), 0.0, 1.0), 0.0, 0.96);
-      best = rock;
+  // Two lattices of cubes, each island of one in the middle of eight of the other's: the storeys go
+  // on up and down, every other one half a cell aside. No two islands' spheres touch.
+  Skin best = Skin(1e30, 0.0, 0.0);
+  float bound = 1e30, next = 1e30;
+  vec3 p = vec3(0.0);
+  uint bits = 0u, more = 0u;
+  for (int i = 0; i < 2; i++) {
+    vec3 q = at - vec3(0.0, ${MIDDLE}.0 - PITCH * 0.5, 0.0) - float(i) * PITCH * 0.5, cell = floor(q / PITCH), l = q - (cell + 0.5) * PITCH, a = abs(l);
+    ivec3 id = home + ivec3(cell);
+    uint b = bitsOf(id, SEED + uint(i) * 2u), m = bitsOf(id, SEED + 1u + uint(i) * 2u);
+    vec3 o = l - (vec3((uvec3(m) >> uvec3(8u, 16u, 12u)) & 255u) / 127.5 - 1.0) * ${STRAYS}.0;
+    float size = 0.62 + 0.38 * float((b >> 8u) & 255u) / 255.0, to = length(o) - REACH * size;
+    // One cell in four is left to the sky.
+    if ((m & 3u) == 0u) to = 1e30;
+    // No island of this lattice but the cell's own comes nearer than this.
+    next = min(next, PITCH * 0.5 - max3(a) + 190.0);
+    if (to < bound) { next = min(next, bound); bound = to; p = o; bits = b; more = m; } else next = min(next, to);
+    // Some crossings have a halo over them.
+    vec2 c = l.xz - mix(vec2(-0.5), vec2(0.5), greaterThan(l.xz, vec2(0.0))) * PITCH;
+    ivec3 corner = ivec3(id.x + (l.x > 0.0 ? 1 : 0), id.y, id.z + (l.z > 0.0 ? 1 : 0));
+    if ((bitsOf(corner, SEED + 7u + uint(i)) & 7u) == 0u) {
+      float halo = (max(abs(length(c) - ${HALO.wide}.0), abs(l.y - ${HALO.high}.0)) - ${HALO.thick}.0) * 0.9;
+      if (halo < best.d) best = Skin(halo, 0.9, 1.0);
     }
   }
-  // Some crossings have a halo over them.
-  vec2 c = l - mix(vec2(-0.5), vec2(0.5), greaterThan(l, vec2(0.0))) * PITCH;
-  ivec3 corner = ivec3(id.x + (l.x > 0.0 ? 1 : 0), 1, id.z + (l.y > 0.0 ? 1 : 0));
-  if ((bitsOf(corner, SEED) & 7u) < 4u) {
-    float halo = (max(abs(length(c) - 170.0), abs(height - 260.0)) - 4.0) * 0.9;
-    if (halo < best.d) best = Skin(halo, 0.9, 1.0);
+  if (next < best.d) best = Skin(next, 0.0, 0.0);
+  if (bound < best.d) {
+    if (bound > 60.0) return Skin(bound, 0.0, 0.0);
+    float habit = float(bits & 255u) / 255.0, size = 0.62 + 0.38 * float((bits >> 8u) & 255u) / 255.0, turn = float(bits >> 24u) / 255.0 * TAU;
+    p.xz = mat2(cos(turn), sin(turn), -sin(turn), cos(turn)) * p.xz;
+    Skin rock = island(int(((more >> 2u) % 22u) % 17u), p / size, habit);
+    rock.d = max(rock.d * size * 0.94, bound);
+    // Its paint: one of six, and a slow change over the whole of it.
+    rock.tone = float((more >> 24u) % 6u) + clamp(0.10 + 0.62 * clamp(rock.tone, 0.0, 1.0) + 0.20 * clamp(0.5 + p.y / (REACH * size * 2.0), 0.0, 1.0), 0.0, 0.96);
+    if (rock.d < best.d) best = rock;
   }
   return best;
 }
