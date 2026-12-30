@@ -7,7 +7,7 @@ import { Hook, REST, rope } from '../src/hook.js';
 import { Run } from '../src/run.js';
 import { screw } from '../src/screw.js';
 import { Mesh, SKIN, box, solid, triangle } from '../src/solid.js';
-import { along, basis, dot, length, sub } from '../src/vec.js';
+import { along, basis, dot, length, sub, unit } from '../src/vec.js';
 
 const near = (got, want, by, what = '') => assert.ok(Math.abs(got - want) <= by, `${what} ${got}, not ${want} within ${by}`);
 const { surf, 'css stock': stock, bhop } = PRESETS, pure = { ...surf, everything: false };
@@ -157,7 +157,7 @@ function rider(run) {
 test('a rider goes down the screw, and no seam between facets stops them', () => {
   const { triangles, start } = screw(), mesh = new Mesh(triangles);
   // Every face met in a tick, to say what a knock was.
-  let faces = [], riding = 0, top = 0;
+  let faces = [], riding = 0, seams = 0, top = 0;
   const world = { trace: (...sweep) => { const t = mesh.trace(...sweep); if (t.fraction < 1) faces.push(t.normal.map((v) => +v.toFixed(3)).join()); return t; } };
   const run = new Run(world, start), hands = rider(run);
   for (let i = 0; i < 3000; i++) {
@@ -166,16 +166,17 @@ test('a rider goes down the screw, and no seam between facets stops them', () =>
     run.step(hands());
     const { vel, surf: on, ground } = run.body, now = length(vel);
     if (on && !ground) riding++;
-    if (length(before) > 300 && now < length(before) * 0.9) {
-      const what = `tick ${i}: ${before.map(Math.round)} to ${vel.map(Math.round)}, ground ${ground?.map((v) => v.toFixed(3))}, met ${[...new Set(faces)].join(' | ')}`;
-      // Landing takes the speed downward, and the far side of a crest is another face.
-      if (was && on && !ground && dot(was, on) > 0.97) assert.fail(what);
-      console.log(`knock at ${what}`);
+    // Strafing into a face trades speed down it, but the speed along its level
+    // line is out of reach of the keys: only an edge met as a wall takes that.
+    if (was && on && !ground && dot(was, on) > 0.97) {
+      const line = unit([-on[2], 0, on[0]]), kept = Math.abs(dot(vel, line)), had = Math.abs(dot(before, line));
+      seams++;
+      assert.ok(had < 200 || kept > had * 0.95, `tick ${i}: ${before.map(Math.round)} to ${vel.map(Math.round)}, met ${[...new Set(faces)].join(' | ')}`);
     }
     top = Math.max(top, now);
   }
   console.log(`riding ${riding} of 3000 ticks, top ${top.toFixed(0)} u/s, ${(run.start.pos[1] - run.body.pos[1]).toFixed(0)} u down`);
-  assert.ok(riding > 200 && top > 900);
+  assert.ok(seams > 200 && top > 900);
 });
 test('the same hands end in the same place', () => {
   const place = () => { const { triangles, start } = screw(), run = new Run(new Mesh(triangles), start), hands = rider(run); for (let i = 0; i < 800; i++) run.step(hands()); return [run.body.pos, run.body.vel]; };
