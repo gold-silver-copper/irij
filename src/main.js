@@ -105,7 +105,6 @@ async function begin() {
       }, (told) => {
         if (told.bit) { bite = { at: run.hook.claw, left: 1 }; sound?.hit(2600, 1.2, 0.03); }
         if (told.thrown) sound?.hit(420, 1.2, 0.25);
-        if (told.cloud) { white = Math.max(white, 0.8); if (told.cloud === 'in') sound?.hit(220, 1.6, 0.5); if (told.cloud === 'held') look.yaw = yawWas = run.mark.yaw; }
         if (run.body.surf) { if (flown > 0.6) sound?.bell(flown); flown = 0; } else flown += run.cv.tick;
         if (told.land > 120) sound?.hit(140, Math.min(2.5, told.land / 400), 0.06);
       });

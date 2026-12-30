@@ -15,7 +15,7 @@ upward face of them is a surf; their finest detail is paint, not holes. Threads 
 
 Feathers, ridges with two steep faces, lead between them. From the crossings some climb to the storey above, and the
 light that goes up them carries who rides them; down them it is a fall of 900 m. Under every fourth storey lies a sea of
-cloud, which throws back who falls into it and lets through who ducks. No crease holds anyone. The hours lie side by side
+cloud, to fall through. No crease holds anyone. The hours lie side by side
 over all of it: ride on, or up, and the evening becomes dusk, night or dawn.
 
 The islands are one GLSL function, `src/field.js`. The graphics card cuts the ground near the player from it into
@@ -23,7 +23,7 @@ triangles, which are drawn and ridden alike, and marches rays through the same f
 
 - `src/body.js` the movement, `src/solid.js` what it is swept through, `src/hook.js` the hook, `src/run.js` the clock
 - `src/field.js` the islands, `src/ground.js` the ground made from them, `src/feathers.js` the ways between
-- `src/world.js` all that is met, and the cloud
+- `src/world.js` all that is met
 - `src/render.js` the picture, `src/gl.js`; `src/sound.js`, `src/main.js` the page
-- `tests/movement.test.mjs` the numbers the movement is held to, `tests/world.test.mjs` the ways and the cloud,
+- `tests/movement.test.mjs` the numbers the movement is held to, `tests/world.test.mjs` the ways between,
   `tests/page.mjs` the page in a real browser

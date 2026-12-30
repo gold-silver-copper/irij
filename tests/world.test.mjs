@@ -1,4 +1,4 @@
-// The ways and the cloud, without the islands, which need a graphics card.
+// The ways between the islands, without the islands, which need a graphics card.
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
@@ -22,19 +22,11 @@ test('whichever way one walks off the table there is a face to ride, and no stan
     assert.ok(rode > 40, `${rode} ticks on a face`);
   }
 });
-test('the cloud throws who falls into it over the ways again, and keeps their speed across', () => {
-  const run = new Run(new World(), { pos: [700, 300, 700].map((v) => v * METRE), yaw: 0 });
-  run.body.vel = [900, 0, 0];
-  let top = -1e9, thrown = false;
-  for (let i = 0; i < 1100; i++) { if (run.step(still).cloud) thrown = true; if (thrown) top = Math.max(top, run.body.pos[1] / METRE); }
-  assert.ok(thrown && top > 120 && top < 220, `thrown to ${top}`);
-  assert.ok(Math.abs(run.body.vel[0] - 900) < 1);
-  assert.ok(run.body.pos[1] / METRE > DECK - 60);
-});
-test('who ducks goes through the cloud', () => {
+test('a cloud does nothing to who falls through it', () => {
   const run = new Run(new World(), { pos: [700, 200, 700].map((v) => v * METRE), yaw: 0 });
-  for (let i = 0; i < 600; i++) assert.equal(run.step({ ...still, duck: true }).cloud, null);
-  assert.ok(run.body.pos[1] / METRE < DECK - 100);
+  run.body.vel = [900, 0, 0];
+  for (let i = 0; i < 600; i++) { const was = run.body.vel[1]; run.step(still); assert.ok(run.body.vel[1] <= was); }
+  assert.ok(run.body.pos[1] / METRE < DECK - 100 && Math.abs(run.body.vel[0] - 900) < 1);
 });
 test('every climb about the start carries who stays on it up to the next storey, on either side', () => {
   const world = new World();
