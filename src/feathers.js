@@ -1,10 +1,10 @@
 // The feathers: what is surfed. Each is a ridge with two steep faces, pointed
 // at both ends, that dips and rises to a leap; the next begins under its end,
 // so that who is slow drops onto it and who is fast flies far along it. From the third on some have a second beside them, higher and
-// narrower. Their triangles are what is drawn and what is ridden.
+// narrower; a cathedral on the way leaves room for one, down the middle. Their triangles are what is drawn and what is ridden.
 
 import { METRE } from './body.js';
-import { PERIOD, roll, stone, wayX, wayY } from './field.js';
+import { PERIOD, nave, roll, stone, wayX, wayY } from './field.js';
 import { sweep, triangle } from './solid.js';
 import { along, cross, dot, sub, unit } from './vec.js';
 
@@ -27,10 +27,10 @@ class Feather {
     const r = (n) => roll(k, n, 90 + j), hand = k % 2 ? 1 : -1;
     this.from = k ? FIRST + k * PERIOD + (j ? 24 : 0) : -4;
     this.long = k ? 5 * Math.round((j ? 400 : 545 + 30 * r(1)) / 5) : 575;
-    this.wide = j ? 14 : 23 + 4 * r(2);
-    this.off = k === 0 ? 0 : hand * (j ? -50 - 10 * r(3) : 5 + 7 * r(3));
+    this.wide = j ? 14 : nave(k) ? 22 : 23 + 4 * r(2);
+    this.off = k === 0 || nave(k) ? 0 : hand * (j ? -50 - 10 * r(3) : 5 + 7 * r(3));
     this.high = j ? 17 : 0;
-    this.bow = k === 0 ? 0 : hand * (8 + 20 * r(4)) * (j ? -0.5 : 1);
+    this.bow = k === 0 || nave(k) ? 0 : hand * (8 + 20 * r(4)) * (j ? -0.5 : 1);
     this.dip = k === 0 ? 0 : 8 + 7 * r(5);
     this.pieces = new Map();
     this.count = this.long / PIECE;
@@ -100,7 +100,7 @@ export class World {
     if (!held) {
       if (this.held.size > 40) this.held.clear();
       held = [new Feather(k, 0)];
-      if (k > 1 && roll(k, 0, 89) < 0.55) held.push(new Feather(k, 1));
+      if (k > 1 && !nave(k) && roll(k, 0, 89) < 0.55) held.push(new Feather(k, 1));
       this.held.set(k, held);
     }
     return held;

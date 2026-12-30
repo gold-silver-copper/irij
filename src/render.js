@@ -22,7 +22,7 @@ const DEEP = '0.0078125';
  */
 const HOURS = [
   [[0.045, 0.085, 0.34], [0.40, 0.20, 0.42], [1.15, 0.44, 0.17], [7.4, 3.3, 1.1], [0.17, 0.13, 0.36], [1.0, 0.42, 0.10], 0.0],
-  [[0.07, 0.04, 0.28], [0.46, 0.12, 0.44], [1.05, 0.27, 0.34], [5.6, 1.8, 1.4], [0.18, 0.09, 0.36], [1.0, 0.20, 0.42], 0.25],
+  [[0.018, 0.035, 0.26], [0.25, 0.10, 0.44], [1.12, 0.36, 0.30], [6.2, 2.3, 1.2], [0.075, 0.075, 0.36], [1.0, 0.22, 0.34], 0.35],
   [[0.007, 0.014, 0.065], [0.022, 0.058, 0.19], [0.07, 0.24, 0.42], [1.6, 2.5, 3.4], [0.026, 0.052, 0.15], [0.12, 0.74, 1.0], 1.0],
   [[0.025, 0.14, 0.33], [0.15, 0.40, 0.54], [0.98, 0.70, 0.44], [6.0, 4.2, 2.3], [0.12, 0.24, 0.40], [0.20, 0.95, 0.64], 0.1],
 ];
@@ -82,7 +82,7 @@ void main() {
   c += hours[3] * (0.10 * pow(max(dot(m, h), 0.0), 60.0) + 0.02 * pow(max(dot(m, h), 0.0), 8.0));
   vec3 glow = hours[5] * 1.25;
   float quill = 1.0 - smoothstep(0.10, 0.10 + max(0.25, fwidth(across)), across), rim = exp(-edge * 1.7) * 0.8 + (1.0 - smoothstep(0.18, 0.18 + max(0.15, fwidth(edge)), edge)) * 1.4;
-  c += glow * (fine * 0.10 + main_ * 0.55 + quill * 1.3 + rim) * (on.w > 0.5 ? 0.35 : 1.0);
+  c += glow * (fine * 0.22 + main_ * 0.55 + quill * 1.3 + rim) * (on.w > 0.5 ? 0.35 : 1.0);
   if (bite.w > 0.0) {
     float q = distance(v, bite.xyz), front = 26.0 * (1.0 - bite.w), wide = 0.16 + 0.012 * front;
     c += glow * 2.0 * bite.w * (1.0 - smoothstep(0.0, wide, abs(q - front)));
@@ -115,7 +115,7 @@ vec3 sky(vec3 d) {
     float k = dot(d, w), R = 0.135, off = sqrt(max(0.0, 1.0 - k * k));
     if (k > 0.0 && off < R * 2.1) {
       vec3 e = normalize(d - w * k), n = normalize(e * (off / R) - w * sqrt(max(0.0, 1.0 - off * off / (R * R))));
-      float in_ = 1.0 - smoothstep(R - 0.0025, R, off), day = smoothstep(-0.15, 0.75, dot(n, normalize(vec3(0.85, 0.12, 0.35))));
+      float in_ = 1.0 - smoothstep(R - 0.0025, R, off), day = 0.30 + 0.70 * smoothstep(-0.25, 0.75, dot(n, normalize(vec3(0.85, 0.12, 0.35))));
       vec2 g = vec2(n.y * 1.3 + n.x * 0.25, n.x * 0.22);
       float band = textureLod(grain, g * vec2(0.55, 0.12) + 0.1, 0.0).r;
       c += (hours[2] * 0.55 + hours[1] * 0.25) * day * (0.55 + 0.75 * band) * in_ * smoothstep(0.02, 0.35, d.y);
@@ -156,15 +156,19 @@ void main() {
     if (dot(n, d) > 0.0) n = -n;
     float open = clamp(0.35 + 0.65 * (stone(p + n * 5.0).x / 5.0 * 0.5 + stone(p + n * 20.0).x / 20.0 * 0.5), 0.0, 1.0), sun = max(dot(n, SUN), 0.0);
     if (sun > 0.0) { float u = 2.0 + e; for (int i = 0; i < 26 && u < 900.0 && sun > 0.0; i++) { float f = stone(p + n * e * 2.0 + SUN * u).x; sun = min(sun, max(0.0, 14.0 * f / u)); u += max(f, 2.5); } }
-    // Courses of masonry, finer the finer the part.
+    // Shut in under the vault it is dark, but for the sun through the gaps.
+    if (q.y == 7.0) open *= 0.30;
+    // Courses of masonry, and mullions that part the walls.
     float fine = 1.0 - smoothstep(0.4, 2.2, t * pixel * 2.0), course = smoothstep(0.86, 0.97, fract(p.y / 7.0)) + 0.6 * smoothstep(0.80, 0.95, fract(p.y / 35.0));
+    float side = abs(n.x) > abs(n.z) ? p.z : p.x, bar = abs(fract(side / 9.0) - 0.5) * 2.0;
+    if (q.y < 7.0) course += 0.9 * smoothstep(0.80, 0.90, bar) - 0.35 * smoothstep(0.92, 0.97, bar);
     vec3 stone_ = mix(vec3(0.62, 0.55, 0.50), vec3(0.78, 0.70, 0.62), q.y / 6.0) * (0.86 + 0.28 * textureLod(grain, (p.xz + p.y) / 160.0, 0.0).r) * (1.0 - 0.28 * course * fine);
     c = stone_ * (hours[3] * sun * 0.42 + mix(hours[4], hours[1], 0.5 + 0.5 * n.y) * open * 0.95 + hours[2] * 0.20 * open * max(0.0, 0.4 - n.y * 0.6));
     // Where the way was cut through, the stone still glows; so do the halos, and a window here and there.
-    if (q.y == 7.0) { float lines = smoothstep(0.90, 0.97, fract(-p.z / 20.0)); c += hours[5] * (0.05 + 0.65 * lines); }
+    if (q.y == 7.0) { float r = fract(-p.z / 20.0), lines = smoothstep(0.80, 0.84, r) * (1.0 - smoothstep(0.96, 1.0, r)); c += hours[5] * (0.02 + 1.3 * lines); }
     if (q.y == 8.0) c = c * 0.7 + hours[5] * (0.35 + 1.1 * pow(1.0 - abs(dot(n, d)), 2.0));
     if (q.y < 7.0 && abs(n.y) < 0.3) {
-      vec2 w = vec2(abs(n.x) > abs(n.z) ? p.z : p.x, p.y) / vec2(5.0, 9.0), g = floor(w), f = abs(fract(w) - 0.5);
+      vec2 w = vec2(side, p.y) / vec2(4.5, 9.0), g = floor(w), f = abs(fract(w) - 0.5);
       if (hash(g + q.y * 17.0) > 0.93) c += hours[5].rgb * vec3(1.0, 0.8, 0.6) * (1.0 - smoothstep(0.14, 0.24, f.x)) * (1.0 - smoothstep(0.22, 0.34, f.y)) * (1.0 - smoothstep(0.8, 4.0, t * pixel * 2.0)) * 1.6;
     }
     c += hours[3] * 0.05 * pow(1.0 - abs(dot(n, d)), 4.0) * max(dot(d, SUN), 0.0);
