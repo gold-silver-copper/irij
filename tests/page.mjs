@@ -13,10 +13,10 @@ try {
   page.setDefaultTimeout(400000);
   page.on('pageerror', (e) => wrong.push(String(e)));
   page.on('console', (m) => { if (m.type() === 'error') wrong.push(m.text()); });
-  await page.goto('http://127.0.0.1:8000/hyper-surf/');
-  await page.waitForFunction(() => globalThis.hyper || !document.getElementById('wrong').hidden);
+  await page.goto('http://127.0.0.1:8000/irij/');
+  await page.waitForFunction(() => globalThis.irij || !document.getElementById('wrong').hidden);
   assert.equal(await page.locator('#wrong').textContent(), '');
-  await page.waitForFunction(() => { const { queue, asked, built } = hyper.world.ground; return built.size > 0 && queue.length === 0 && asked.size === 0; });
+  await page.waitForFunction(() => { const { queue, asked, built } = irij.world.ground; return built.size > 0 && queue.length === 0 && asked.size === 0; });
   await page.screenshot({ path: 'pictures/title.png' });
 
   // Where the page says there is only air, so that no ground is made, the card says so too.
@@ -47,7 +47,7 @@ try {
 
   // Let fall on the pyramid by the start, hands off.
   const ride = await page.evaluate(async () => {
-    const { run, world, view, METRE } = hyper, { still } = await import(new URL('src/body.js', location.href)), turn = () => new Promise((r) => { setTimeout(r); }), tend = world.tend.bind(world);
+    const { run, world, view, METRE } = irij, { still } = await import(new URL('src/body.js', location.href)), turn = () => new Promise((r) => { setTimeout(r); }), tend = world.tend.bind(world);
     view.draw = () => {};
     world.tend = () => {};
     run.body.pos = [1000, 720, -800].map((v) => v * METRE);

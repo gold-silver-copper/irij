@@ -17,8 +17,8 @@ const FOV = (82 * Math.PI) / 180, ZOOM = 3.5;
 const COUNT = (0.022 * Math.PI) / 180;
 
 const kept = { preset: 'surf', sensitivity: 4, sound: true };
-try { Object.assign(kept, JSON.parse(localStorage.getItem('hyper-surf')) ?? {}); } catch { /* Nothing is kept then. */ }
-const keep = () => { try { localStorage.setItem('hyper-surf', JSON.stringify(kept)); } catch { /* As above. */ } };
+try { Object.assign(kept, JSON.parse(localStorage.getItem('irij')) ?? {}); } catch { /* Nothing is kept then. */ }
+const keep = () => { try { localStorage.setItem('irij', JSON.stringify(kept)); } catch { /* As above. */ } };
 
 async function begin() {
   const view = new Renderer($('view')), world = new World(new Ground(view.gl)), start = START, run = new Run(world, start);
@@ -133,7 +133,7 @@ async function begin() {
   await view.ready(world.ground.programs);
   document.body.classList.add('there');
   requestAnimationFrame((now) => { last = now; frame(now); });
-  Object.assign(globalThis, { hyper: { run, drift, look, world, view, METRE } });
+  Object.assign(globalThis, { irij: { run, drift, look, world, view, METRE } });
 }
 
 begin().catch((e) => { $('wrong').textContent = `It will not start: ${e.message}`; $('wrong').hidden = false; throw e; });

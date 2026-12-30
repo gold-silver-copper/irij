@@ -1,6 +1,8 @@
-# hyper surf
+# irij
 
 Fractal islands over a sea of cloud, for ever and in every direction, to be surfed. No score, no timer, no finish.
+
+*Irij*, from Slavic \*jьrьjь, is the country beyond the clouds where the birds go for the winter.
 
 A new version of a game written twice in Rust, now in plain JavaScript for the browser: ES modules and WebGL2, with
 nothing to build or install.
@@ -27,3 +29,9 @@ triangles, which are drawn and ridden alike, and marches rays through the same f
 - `src/render.js` the picture, `src/gl.js`; `src/sound.js`, `src/main.js` the page
 - `tests/movement.test.mjs` the numbers the movement is held to, `tests/world.test.mjs` the ways between,
   `tests/page.mjs` the page in a real browser
+
+## Where it comes from
+
+It grew out of [Hyper Surf](LICENSE-MIT), (c) 2026 zombkit, whose movement in turn began with Jan Hohenheim's
+[bevy_ahoy](https://github.com/janhohenheim/bevy_ahoy). Both are under the MIT licence, and so is this, or under Apache
+2.0, as you like.
