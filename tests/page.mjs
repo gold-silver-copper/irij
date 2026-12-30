@@ -21,7 +21,7 @@ try {
 
   const found = await page.evaluate(async () => {
     const { run, world, METRE } = hyper, { still } = await import(new URL('src/body.js', location.href)), turn = () => new Promise(requestAnimationFrame);
-    const r = [0.5, 0.5, 0.5], down = (x, z) => { const t = world.trace([x * METRE, 60 * METRE, z * METRE], [0, -120 * METRE, 0], r.map((v) => -v), r); return t.fraction < 1 ? { y: t.end[1] / METRE, n: t.normal[1] } : null; };
+    const r = [0.5, 0.5, 0.5], down = (x, z) => { const t = world.trace([x * METRE, 60 * METRE, z * METRE], [0, -180 * METRE, 0], r.map((v) => -v), r); return t.fraction < 1 ? { y: t.end[1] / METRE, n: t.normal[1] } : null; };
     // A close net of drops over the crest and the first of the fall: no hole anywhere.
     const holes = [];
     for (let x = -10; x <= 4; x += 0.7) for (let z = 3; z > -50; z -= 0.7) if (!down(x, z)) holes.push([x, z]);

@@ -202,7 +202,7 @@ Skin wave(vec3 p, float swell, float tide) {
   float v = -0.813 + 0.000133 * s + 0.00076 * rise;
   float bend = smoothstep(1390.0, 2200.0, s);
   float scale = mix(2000.0, 0.495 * s, bend);
-  float fall = smin(1.18 * max(0.0, s - 5.0), 272.0 + 0.204 * s, 100.0);
+  float fall = smin(1.45 * max(0.0, s - 5.0), 300.0 + 0.18 * s, 100.0);
   float y = mix(1.0 - fall + 1.48 * rise, s * (0.189 + 0.50 * v), smoothstep(1670.0, 2590.0, s));
   float angle = (p.y / max(s, 1430.0) - 0.189) * 2.0;
   vec2 c = vec2(p.x / scale + mix(-0.122561, 0.04, bend), mix(v, angle, bend));
@@ -238,8 +238,10 @@ Skin wave(vec3 p, float swell, float tide) {
   float glow = 0.095 * lip, lift = relief;
   if (s < 2060.0) {
     // A hollow in the bulb: banks either side that narrow, then let go. A spine
-    // rises between them, so that there is no floor, only faces.
-    float radial = abs(p.x), estuary = smoothstep(80.0, 530.0, s), spine = smoothstep(60.0, 270.0, s);
+    // rises between them, so that there is no floor, only faces, and the whole of it
+    // winds, so that who goes straight on from the start comes down on a face.
+    float estuary = smoothstep(80.0, 530.0, s), spine = smoothstep(60.0, 270.0, s);
+    float radial = abs(p.x - 34.0 * smoothstep(50.0, 230.0, s) * cos(0.0075 * (s - 230.0)) * (1.0 - smoothstep(800.0, 1100.0, s)));
     float edge = 18.0 + spine * (30.0 + 16.0 * sin(s * 0.009 + tide)), crest = (radial > edge ? radial - edge : (edge - radial) * spine) * 1.48;
     float width = 202.0 - 0.00012 * (s - 475.0) * (s - 475.0) - 92.0 * estuary;
     float bank = max(0.0, smin(crest, width + swell * sin(0.003 * s), 32.0));
@@ -253,8 +255,9 @@ Skin wave(vec3 p, float swell, float tide) {
     glow = mix(glow, 0.17 * rim + 0.05 * seam, channel);
   }
   vec2 local = vec2(p.x + s, p.x - s) * 0.70710678;
-  float level2 = (p.y - 1.0 + 1.1 * max(0.0, local.x - 12.0)) * 0.67;
-  float gate = min(38.0 - abs(local.y), local.x - 24.0), fork_ = min(gate, max(level2, local.x - 212.0));
+  // The way east leaves over a plane of its own, with banks to ride on either side.
+  float above = p.y - 1.0 + 1.1 * max(0.0, local.x - 12.0), level2 = above * 0.67;
+  float gate = min((38.0 + 0.7 * max(above, 0.0) - abs(local.y)) * 0.68, local.x - 24.0), fork_ = min(gate, max(level2, local.x - 212.0));
   tone = mix(tone, 0.212, smoothstep(-6.0, 2.0, fork_));
   float shore = (coast - 3.0) * 0.5;
   // The air over the launch, cut out by name so that no step strides past its banks.
@@ -264,7 +267,7 @@ Skin wave(vec3 p, float swell, float tide) {
   // The neck, punched right through.
   float flume = 66.0 - length(vec2(p.x, (s - 1200.0) * 0.27));
   float island = max(max(shore, top), max(depth, max(flume, fork_)));
-  float spur = max(max(level2, -p.y - 68.0), max(6.0 - p.x, abs(local.y) - 14.0));
+  float spur = max(max(level2, -p.y - 68.0), max((46.0 - p.x) * 0.9 + above * 0.5, abs(local.y) - 14.0));
   return Skin(min(island, spur), tone, glow);
 }
 
@@ -295,6 +298,13 @@ Skin ribbon(float across, float vertical, float width, float ends) {
   float slab = (abs(vertical + 13.0 - lift) - 13.0) * 0.48, rim = smoothstep(-9.0, -1.0, edge);
   float line = 1.0 - smoothstep(0.0, 4.0, abs(u - width * 0.42));
   return Skin(max(max(slab, edge), ends), 0.77 + 0.12 * smoothstep(0.0, width, u) + 0.10 * max(line, rim), 0.28 * rim + 0.1 * line);
+}
+/** The chute under the neck: a gutter that takes the fall at its own slope and turns it along the spine below. */
+Skin chute(vec3 p) {
+  float run = -p.z - 1270.0, u = clamp(run, 0.0, 507.0), across = abs(p.x), width = 45.0 + 50.0 * smoothstep(0.0, 260.0, run) - 60.0 * smoothstep(1300.0, 2000.0, run);
+  float over = p.y + 800.0 + 1.05 * u - 0.000981 * u * u + 0.055 * max(run - 507.0, 0.0) - 1.5 * across;
+  float edge = (across - width) * 0.96, rim = smoothstep(-9.0, -1.0, edge), rib = 1.0 - smoothstep(0.0, 3.0, abs(fract(run / 80.0) - 0.5) * 80.0);
+  return Skin(max(smax((abs(over + 20.0) - 20.0) * 0.47, edge, 14.0), max(-run, run - 2930.0)), 0.42 + 0.12 * smoothstep(0.0, width, across) + 0.1 * max(rim, rib), 0.28 * rim + 0.1 * rib);
 }
 /** What the ribbon lands on, a way bored through it. */
 Skin satellite(vec3 p, Skin best) {
@@ -327,6 +337,7 @@ Skin opening(vec3 p) {
   float roll_ = smoothstep(360.0, 720.0, path) * smoothstep(0.0, 680.0, REACH - path);
   float height = 1.0 - plunge - SWELL * sin(path * 0.005) * roll_, span = 40.0 + FLARE * smoothstep(160.0, 900.0, east);
   scene = nearer(scene, ribbon(side, p.y - height, span, max(105.0 - east, east - REACH - (ORBIT == 1u ? 315.0 : 685.0))));
+  scene = nearer(scene, chute(p));
   // The tetrahedron under the neck, folded up about its long edge like a book.
   float root = smoothstep(1850.0, 2660.0, s), curl = root * (1.0 - smoothstep(4460.0, 5700.0, s));
   float across = smin(166.0, max(0.0, abs(p.x) - 18.0), 38.0), swell = 0.009 * s + PHASE;

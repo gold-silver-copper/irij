@@ -108,7 +108,7 @@ async function begin() {
     zoom += Math.sign(down.has('ShiftLeft') - zoom) * Math.min(Math.abs(down.has('ShiftLeft') - zoom), dt / 0.2);
     if (bite && (bite.left -= dt / 0.9) <= 0) bite = null;
     const eye = run.look();
-    view.draw({ eye, ...look, ground: world, bite, now, fov: 2 * Math.atan(Math.tan(FOV / 2) / (1 + (ZOOM - 1) * zoom)), lines: strands(eye) });
+    view.draw({ eye, ...look, ground: world, bite, fov: 2 * Math.atan(Math.tan(FOV / 2) / (1 + (ZOOM - 1) * zoom)), lines: strands(eye) });
     $('speed').textContent = Math.round(run.body.speed);
     const ring = $('ring');
     ring.hidden = zoom < 0.5;
