@@ -155,16 +155,23 @@ function rider(run) {
   };
 }
 test('a rider goes down the screw, and no seam between facets stops them', () => {
-  const { triangles, start } = screw(), run = new Run(new Mesh(triangles), start), hands = rider(run);
-  let riding = 0, top = 0;
+  const { triangles, start } = screw(), mesh = new Mesh(triangles);
+  // Every face met in a tick, to say what a knock was.
+  let faces = [], riding = 0, top = 0;
+  const world = { trace: (...sweep) => { const t = mesh.trace(...sweep); if (t.fraction < 1) faces.push(t.normal.map((v) => +v.toFixed(3)).join()); return t; } };
+  const run = new Run(world, start), hands = rider(run);
   for (let i = 0; i < 3000; i++) {
-    const before = length(run.body.vel), was = run.body.surf;
+    const before = run.body.vel, was = run.body.surf;
+    faces = [];
     run.step(hands());
-    const now = length(run.body.vel);
-    const on = run.body.surf;
-    if (on) riding++;
-    // Facets of one face, that is: over the crest and onto the other side is a real knock.
-    if (was && on && dot(was, on) > 0.97) { assert.ok(before < 300 || now > before * 0.9, `tick ${i}: ${before} to ${now} at ${run.body.pos}`); }
+    const { vel, surf: on, ground } = run.body, now = length(vel);
+    if (on && !ground) riding++;
+    if (length(before) > 300 && now < length(before) * 0.9) {
+      const what = `tick ${i}: ${before.map(Math.round)} to ${vel.map(Math.round)}, ground ${ground?.map((v) => v.toFixed(3))}, met ${[...new Set(faces)].join(' | ')}`;
+      // Landing takes the speed downward, and the far side of a crest is another face.
+      if (was && on && !ground && dot(was, on) > 0.97) assert.fail(what);
+      console.log(`knock at ${what}`);
+    }
     top = Math.max(top, now);
   }
   console.log(`riding ${riding} of 3000 ticks, top ${top.toFixed(0)} u/s, ${(run.start.pos[1] - run.body.pos[1]).toFixed(0)} u down`);
