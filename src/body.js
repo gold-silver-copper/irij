@@ -49,6 +49,15 @@ export function slide(v, n) {
   return left < 0 ? along(out, n, -left) : out;
 }
 
+/** Faces leaning this little from one another are facets of one bank. */
+const BANK = 0.98;
+/** The way along a bank of several facets met at once: into none of them, and off them by a hair. */
+function skim(v, faces) {
+  const n = unit(faces.reduce(add)), level = slide(v, n);
+  const out = along(level, n, Math.max(0, ...faces.map((f) => -dot(level, f) / dot(n, f))) + 0.002 * length(level));
+  return mul(out, Math.min(1, length(v) / length(out)));
+}
+
 export class Body {
   constructor(pos) {
     /** The middle of the hull's foot. */
@@ -198,7 +207,7 @@ export class Body {
   /** Up to four bumps, the speed slid along every face met so far. Gives the first of them. */
   tryPlayerMove(w, dt) {
     const primal = this.vel;
-    let original = this.vel, faces = [], left = dt, moved = 0, first = null;
+    let original = this.vel, faces = [], left = dt, moved = 0, first = null, bank = false;
     for (let bump = 0; bump < 4 && length(this.vel) > 0; bump++) {
       const t = this.trace(w, this.pos, mul(this.vel, left));
       moved += t.fraction;
@@ -216,6 +225,10 @@ export class Body {
       if (faces.length === 5) { this.vel = [0, 0, 0]; break; }
       faces.push(t.normal);
       if (faces.length === 1 && !this.ground) { this.vel = original = slide(original, t.normal); continue; }
+      // Not Source, whose ramps are flat: a curved bank can touch the hull with
+      // more facets than there are bumps, which would stop it dead.
+      bank = !this.ground && faces.every((n) => dot(n, t.normal) > BANK);
+      if (bank) { this.vel = skim(original, faces); if (length(this.vel) > 0) continue; }
       const free = faces.map((n) => slide(original, n)).find((v, i) => faces.every((n, j) => j === i || dot(v, n) >= 0));
       if (free) this.vel = free;
       else {
@@ -226,7 +239,7 @@ export class Body {
       }
       if (dot(this.vel, primal) <= 0) { this.vel = [0, 0, 0]; break; }
     }
-    if (moved === 0) this.vel = [0, 0, 0];
+    if (moved === 0 && !bank) this.vel = [0, 0, 0];
     return first;
   }
 

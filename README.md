@@ -17,5 +17,5 @@ triangles, which are drawn and ridden alike, and marches rays through the same f
 
 - `src/body.js` the movement, `src/solid.js` what it is swept through, `src/hook.js` the hook, `src/run.js` the clock
 - `src/field.js` the world, `src/ground.js` the ground made from it
-- `src/render.js` the picture, `src/sky.js`, `src/moths.js`, `src/gl.js`; `src/sound.js`, `src/main.js` the page
+- `src/render.js` the picture, `src/sky.js`, `src/gl.js`; `src/sound.js`, `src/main.js` the page
 - `tests/movement.test.mjs` the numbers the movement is held to, `tests/page.mjs` the world in a real browser

@@ -6,7 +6,6 @@ import { METRE } from './body.js';
 import { FIELD, PITCH } from './field.js';
 import { COVER, bind, cover, picture, program, settled, target } from './gl.js';
 import { GRAIN, VIEW } from './ground.js';
-import { Moths } from './moths.js';
 import { HORIZON, SKY, SKY_F, ZENITH } from './sky.js';
 import { cross, sub, unit } from './vec.js';
 
@@ -233,7 +232,6 @@ export class Renderer {
     this.finish = program(gl, COVER, FINISH_F);
     this.line = program(gl, LINE_V, LINE_F, ['at']);
     this.dome = program(gl, COVER, SKY_F);
-    this.moths = new Moths(gl);
     this.strand = { vao: gl.createVertexArray(), b: gl.createBuffer() };
     gl.bindVertexArray(this.strand.vao);
     gl.bindBuffer(gl.ARRAY_BUFFER, this.strand.b);
@@ -246,7 +244,7 @@ export class Renderer {
   /** Waits for every program, these and the ground's, and paints the sky. */
   async ready(programs) {
     const { gl } = this;
-    await settled(gl, [this.near, this.far, this.join, this.finish, this.line, this.dome, this.moths.it, ...programs]);
+    await settled(gl, [this.near, this.far, this.join, this.finish, this.line, this.dome, ...programs]);
     this.sky = picture(gl, gl.RGBA16F, ...SKY, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
     const f = target(gl, [this.sky]);
@@ -287,7 +285,7 @@ export class Renderer {
   }
 
   /** `eye` in units; `lines` are strips of points from it, in units too, each with a width and a colour. */
-  draw({ eye: units, yaw, pitch, fov, lines, ground, bite, now }) {
+  draw({ eye: units, yaw, pitch, fov, lines, ground, bite }) {
     const { gl, canvas } = this, k = Math.min(devicePixelRatio || 1, 1.5);
     const w = Math.round(canvas.clientWidth * k), h = Math.round(canvas.clientHeight * k);
     if (!w || !h) return;
@@ -336,7 +334,6 @@ export class Renderer {
       gl.uniform3fv(this.line.at.colour, colour);
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, strip.length / 3);
     }
-    this.moths.draw({ view, eye, right: r, up: u, now, fine: (2 * tall) / h });
     gl.disable(gl.DEPTH_TEST);
     gl.bindFramebuffer(gl.READ_FRAMEBUFFER, t.many);
     gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, t.one);
