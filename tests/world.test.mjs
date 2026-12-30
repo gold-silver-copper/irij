@@ -36,22 +36,21 @@ test('who ducks goes through the cloud', () => {
   for (let i = 0; i < 600; i++) assert.equal(run.step({ ...still, duck: true }).cloud, null);
   assert.ok(run.body.pos[1] / METRE < DECK - 100);
 });
-test('a climb carries who stays on it up to the next storey', () => {
-  const world = new World(), [f] = world.feathers.way(2, 0, 0, 0), p = f.at(60);
-  assert.ok(f.rises);
-  const best = Math.max(...[-1, 1].map((side) => {
-    const run = new Run(world, { pos: [p.x + side * f.dz * 6, p.y - 7, p.z - side * f.dx * 6].map((v) => v * METRE), yaw: 0 });
-    let top = -1e9;
-    for (let i = 0; i < 2200; i++) {
-      const { pos, vel } = run.body, [t, across] = f.along(pos.map((v) => v / METRE)), here = f.at(Math.max(0, Math.min(f.long, t))), middle = f.along([here.x, 0, here.z])[1];
-      // The strafe key into the face, as long as one is low on it.
-      const yaw = Math.atan2(vel[0] || f.dx, -(vel[2] || f.dz)), low = (across - middle) * side > here.w * 0.45;
-      run.step({ ...still, yaw, side: low ? ((Math.cos(yaw) * f.dz - Math.sin(yaw) * f.dx) * side > 0 ? -1 : 1) : 0 });
-      top = Math.max(top, run.body.pos[1] / METRE);
+test('every climb about the start carries who stays on it up to the next storey, on either side', () => {
+  const world = new World();
+  for (const [line, n, k] of [[0, 0, 0], [0, -1, 0], [-1, 0, 1], [1, 1, -1]]) for (const f of world.feathers.way(2, line, n, k)) for (const side of [-1, 1]) {
+    const p = f.at(60), run = new Run(world, { pos: [p.x + side * f.dz * 6, p.y - 7, p.z - side * f.dx * 6].map((v) => v * METRE), yaw: 0 });
+    let t = 0;
+    for (let i = 0; i < 2600 && t < f.long - 25; i++) {
+      const { pos, vel } = run.body, at = pos.map((v) => v / METRE), [on, across] = f.along(at), here = f.at(Math.max(0, Math.min(f.long, on))), off = across - f.along([here.x, 0, here.z])[1];
+      t = on;
+      assert.ok(at[1] > here.y - 60, `${line} ${n} ${k}, side ${side}: off it at ${on} m`);
+      // The strafe key into the face one is over, as long as one is low on it.
+      const yaw = Math.atan2(vel[0] || f.dx, -(vel[2] || f.dz)), low = Math.abs(off) > here.w * 0.45;
+      run.step({ ...still, yaw, side: low ? ((Math.cos(yaw) * f.dz - Math.sin(yaw) * f.dx) * off > 0 ? -1 : 1) : 0 });
     }
-    return top;
-  }));
-  assert.ok(best > STOREY, `up to ${best}`);
+    assert.ok(t >= f.long - 25 && run.body.pos[1] / METRE > (k + 1) * STOREY, `${line} ${n} ${k}, side ${side}: up to ${t} m of ${f.long}`);
+  }
 });
 test('who comes to rest in a crease is thrown out of it, the way they look', () => {
   const world = new World(), walls = solid([box([-1e4, -1e4, -1e4], [1e4, 0, 1e4])]), run = new Run({ trace: walls.trace, crease: world.crease }, { pos: [0, 100, 0], yaw: 0 });
