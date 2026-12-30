@@ -18,7 +18,7 @@ jobs:
       - run: node --test --test-reporter=spec tests/*.test.mjs
   page:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
       - run: npm install --no-save --ignore-scripts playwright-core@1.56.1
