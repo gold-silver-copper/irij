@@ -161,7 +161,10 @@ test('a rider goes down the screw, and no seam between facets stops them', () =>
     const before = length(run.body.vel), was = run.body.surf;
     run.step(hands());
     const now = length(run.body.vel);
-    if (was && run.body.surf) { riding++; assert.ok(before < 300 || now > before * 0.9, `tick ${i}: ${before} to ${now} at ${run.body.pos}`); }
+    const on = run.body.surf;
+    if (on) riding++;
+    // Facets of one face, that is: over the crest and onto the other side is a real knock.
+    if (was && on && dot(was, on) > 0.97) { assert.ok(before < 300 || now > before * 0.9, `tick ${i}: ${before} to ${now} at ${run.body.pos}`); }
     top = Math.max(top, now);
   }
   console.log(`riding ${riding} of 3000 ticks, top ${top.toFixed(0)} u/s, ${(run.start.pos[1] - run.body.pos[1]).toFixed(0)} u down`);

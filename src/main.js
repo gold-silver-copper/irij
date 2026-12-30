@@ -21,7 +21,7 @@ const keep = () => { try { localStorage.setItem('hyper-surf', JSON.stringify(kep
 function begin() {
   const { triangles, start } = screw(), world = new Mesh(triangles), run = new Run(world, start), view = new Renderer($('view'), triangles);
   const look = { yaw: start.yaw, pitch: 0 }, down = new Set();
-  let yawWas = look.yaw, thrown = false, released = false, zoom = 0, playing = false, last = 0, sound = null;
+  let yawWas = look.yaw, thrown = false, released = false, zoom = 0, playing = false, begun = false, last = 0, sound = null;
   const again = () => { run.again(); Object.assign(look, { yaw: start.yaw, pitch: 0 }); yawWas = look.yaw; };
   const axis = (plus, minus) => down.has(plus) - down.has(minus);
 
@@ -47,6 +47,7 @@ function begin() {
     playing = document.pointerLockElement === $('view');
     document.body.classList.toggle('playing', playing);
     $('play').textContent = 'on';
+    begun ||= playing;
     down.clear();
     if (playing && kept.sound) sound ??= new Sound();
     sound?.rest(!playing || !kept.sound);
@@ -77,7 +78,7 @@ function begin() {
     const to = sub(hook.claw, eye), far = Math.hypot(...sub(to, hand)), bow = hook.state === 'flying' ? far * 0.03 : 4;
     const points = Array.from({ length: 25 }, (_, i) => { const t = i / 24; return [0, 1, 2].map((k) => hand[k] + (to[k] - hand[k]) * t - (k === 1 ? bow * Math.sin(Math.PI * t) : 0)); });
     const talon = (x, y, z) => ({ points: [to, [to[0] + x, to[1] + y, to[2] + z]], wide: 2, colour: [0.95, 0.74, 0.42] });
-    return [{ points, wide: 1.6, colour: [0.90, 0.86, 0.78] }, talon(9, 5, 0), talon(-5, 5, 8), talon(-5, 5, -8)];
+    return [{ points, wide: 0.8, colour: [0.90, 0.86, 0.78] }, talon(9, 5, 0), talon(-5, 5, 8), talon(-5, 5, -8)];
   }
 
   function frame(now) {
@@ -98,10 +99,12 @@ function begin() {
         if (told.land > 120) sound?.hit(140, Math.min(2.5, told.land / 400), 0.06);
       });
       sound?.air(Math.hypot(...run.body.vel), Boolean(run.body.surf));
-    } else look.yaw += dt * 0.03;
+    }
     zoom += Math.sign(down.has('ShiftLeft') - zoom) * Math.min(Math.abs(down.has('ShiftLeft') - zoom), dt / 0.2);
-    const eye = run.look();
-    view.draw({ eye, ...look, fov: 2 * Math.atan(Math.tan(FOV / 2) / (1 + (ZOOM - 1) * zoom)), lines: strands(eye) });
+    // Before the first time in, the whole of it from outside, going slowly round.
+    const turn = 0.9 + now * 0.00004, eye = begun ? run.look() : [Math.cos(turn) * 15500, 1500, Math.sin(turn) * 15500];
+    const from = begun ? look : { yaw: Math.atan2(-Math.cos(turn), Math.sin(turn)) - 0.28, pitch: -0.3 };
+    view.draw({ eye, ...from, fov: 2 * Math.atan(Math.tan(FOV / 2) / (1 + (ZOOM - 1) * zoom)), lines: strands(eye) });
     $('speed').textContent = Math.round(run.body.speed);
     const ring = $('ring');
     ring.hidden = zoom < 0.5;
