@@ -14,7 +14,7 @@ const FOV = (82 * Math.PI) / 180, ZOOM = 3.5;
 /** Source's: 0.022 degrees a count, times the sensitivity. */
 const COUNT = (0.022 * Math.PI) / 180;
 
-const kept = { preset: 'surf', aim: 2, sound: true };
+const kept = { preset: 'surf', sensitivity: 4, sound: true };
 try { Object.assign(kept, JSON.parse(localStorage.getItem('hyper-surf')) ?? {}); } catch { /* Nothing is kept then. */ }
 const keep = () => { try { localStorage.setItem('hyper-surf', JSON.stringify(kept)); } catch { /* As above. */ } };
 
@@ -33,10 +33,10 @@ function begin() {
       return b;
     }));
     run.cv = PRESETS[kept.preset] ?? PRESETS.surf;
-    $('aim').textContent = kept.aim.toFixed(1);
+    $('aim').textContent = kept.sensitivity.toFixed(1);
     $('sound').textContent = kept.sound ? 'on' : 'off';
   }
-  for (const b of document.querySelectorAll('[data-aim]')) b.onclick = () => { kept.aim = Math.min(20, Math.max(0.1, kept.aim * (b.dataset.aim === '+' ? 1.1 : 1 / 1.1))); keep(); words(); };
+  for (const b of document.querySelectorAll('[data-aim]')) b.onclick = () => { kept.sensitivity = Math.min(20, Math.max(0.1, kept.sensitivity * (b.dataset.aim === '+' ? 1.1 : 1 / 1.1))); keep(); words(); };
   $('sound').onclick = () => { kept.sound = !kept.sound; keep(); words(); };
   $('play').onclick = async () => {
     const canvas = $('view');
@@ -55,7 +55,7 @@ function begin() {
 
   addEventListener('mousemove', (e) => {
     if (!playing) return;
-    const k = COUNT * kept.aim / (1 + (ZOOM - 1) * zoom);
+    const k = COUNT * kept.sensitivity / (1 + (ZOOM - 1) * zoom);
     look.yaw += e.movementX * k;
     look.pitch = Math.max(-1.553, Math.min(1.553, look.pitch - e.movementY * k));
   });
