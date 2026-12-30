@@ -1,13 +1,15 @@
 // The page: hands, eyes and ears round a run.
 
 import { METRE, PRESETS } from './body.js';
-import { START, World, stageOf } from './feathers.js';
+import { START } from './feathers.js';
+import { PITCH } from './field.js';
+import { Ground } from './ground.js';
 import { reaches, tie } from './hook.js';
 import { Renderer } from './render.js';
-import { Rider } from './rider.js';
 import { Run } from './run.js';
 import { Sound } from './sound.js';
 import { aim, basis, sub } from './vec.js';
+import { World } from './world.js';
 
 const $ = (id) => document.getElementById(id);
 const FOV = (82 * Math.PI) / 180, ZOOM = 3.5;
@@ -19,15 +21,12 @@ try { Object.assign(kept, JSON.parse(localStorage.getItem('hyper-surf')) ?? {});
 const keep = () => { try { localStorage.setItem('hyper-surf', JSON.stringify(kept)); } catch { /* As above. */ } };
 
 async function begin() {
-  const world = new World(), view = new Renderer($('view'), world), start = START, run = new Run(world, start);
-  // Until one goes in, another rides behind the menu.
-  const other = new Run(world, start), rider = new Rider(world), glance = { yaw: 0, pitch: -0.1 };
-  other.body.pos[2] = -560 * METRE;
-  other.back();
+  const view = new Renderer($('view')), world = new World(new Ground(view.gl)), start = START, run = new Run(world, start);
+  // Until one goes in, the eye drifts between the islands behind the menu.
+  const drift = { t: 0 };
   const look = { yaw: start.yaw, pitch: start.pitch }, down = new Set();
   let yawWas = look.yaw, thrown = false, released = false, zoom = 0, playing = false, begun = false, white = 0, kick = 0, last = 0, sound = null, flown = 0, bite = null;
   const again = () => { run.again(); Object.assign(look, { yaw: start.yaw, pitch: start.pitch }); yawWas = look.yaw; };
-  const returned = ({ yaw }) => { Object.assign(look, { yaw, pitch: -0.12 }); yawWas = yaw; white = 1; };
   const axis = (plus, minus) => down.has(plus) - down.has(minus);
 
   // Menus: words, and the world behind them.
@@ -69,7 +68,7 @@ async function begin() {
   addEventListener('keydown', (e) => {
     if (!playing || e.ctrlKey || e.metaKey) return;
     e.preventDefault();
-    if (e.code === 'KeyR' && !e.repeat) returned(run.back());
+    if (e.code === 'KeyR' && !e.repeat) { look.yaw = yawWas = run.back(); white = 1; }
     if (e.code === 'KeyT' && !e.repeat) again();
     down.add(e.code);
   });
@@ -91,7 +90,9 @@ async function begin() {
     const dt = Math.min((now - last) / 1000, 0.25);
     last = now;
     view.pace(dt);
-    if (playing) {
+    if (begun) world.tend(run.body.pos, run.body.vel);
+    // The clock waits for the ground, if ever that is late.
+    if (playing && world.ready(run.body.pos, run.body.vel)) {
       const yaw = look.yaw, from = yawWas;
       run.play(dt, (share) => {
         const ask = {
@@ -103,25 +104,24 @@ async function begin() {
         return ask;
       }, (told) => {
         if (told.bit) { bite = { at: run.hook.claw, left: 1 }; sound?.hit(2600, 1.2, 0.03); }
-        if (told.back) returned(told.back);
+        if (told.thrown) sound?.hit(420, 1.2, 0.25);
+        if (told.cloud) { white = Math.max(white, 0.8); if (told.cloud === 'in') sound?.hit(220, 1.6, 0.5); if (told.cloud === 'held') look.yaw = yawWas = run.mark.yaw; }
         if (run.body.surf) { if (flown > 0.6) sound?.bell(flown); flown = 0; } else flown += run.cv.tick;
         if (told.land > 120) sound?.hit(140, Math.min(2.5, told.land / 400), 0.06);
       });
       sound?.air(Math.hypot(...run.body.vel), Boolean(run.body.surf));
-      sound?.music(stageOf(-run.body.pos[2] / METRE), run.body.speed);
+      const cell = (v) => Math.floor(v / METRE / PITCH + 0.5);
+      sound?.music(Math.abs(cell(run.body.pos[0]) * 3 + cell(run.body.pos[2])), Math.hypot(...run.body.vel));
     }
-    else if (!begun) {
-      other.play(dt, () => rider.hands(other.body), (told) => { if (told.back) white = 1; });
-      const [x, y, z] = other.body.vel, ease = 1 - Math.exp(-dt * 2.2);
-      glance.yaw += (Math.atan2(x, -z) - glance.yaw) * ease;
-      glance.pitch += (Math.atan2(y, Math.hypot(x, z)) * 0.5 - 0.06 - glance.pitch) * ease;
-    }
+    else if (!begun) drift.t += dt;
     zoom += Math.sign(down.has('ShiftLeft') - zoom) * Math.min(Math.abs(down.has('ShiftLeft') - zoom), dt / 0.2);
     if (bite && (bite.left -= dt / 0.9) <= 0) bite = null;
-    const who = begun ? run : other, eye = who.look(), fast = Math.hypot(...who.body.vel);
+    const from = drift.t * 24, eye = begun ? run.look() : [90 * Math.sin(from / 500) + 40, 190 + 30 * Math.sin(from / 330), 330 - from].map((v) => v * METRE);
+    const vel = begun ? run.body.vel : [0, 0, -24 * METRE], glance = { yaw: 0.35 * Math.sin(from / 420), pitch: -0.06 };
     // The view opens a little with the speed.
-    kick += (Math.min(1, fast / 3500) - kick) * (1 - Math.exp(-dt * 3));
-    view.draw({ eye, ...(begun ? look : glance), bite, fov: 2 * Math.atan(Math.tan(FOV / 2) * (0.92 + 0.2 * kick) / (1 + (ZOOM - 1) * zoom)), lines: begun ? strands(eye) : [], vel: who.body.vel });
+    kick += (Math.min(1, Math.hypot(...vel) / 3500) - kick) * (1 - Math.exp(-dt * 3));
+    if (!begun) world.tend(eye, vel);
+    view.draw({ eye, ...(begun ? look : glance), bite, fov: 2 * Math.atan(Math.tan(FOV / 2) * (0.92 + 0.2 * kick) / (1 + (ZOOM - 1) * zoom)), lines: begun ? strands(eye) : [], vel, world });
     white = Math.max(0, white - dt / 0.9);
     $('white').style.opacity = white * white;
     $('speed').textContent = Math.round(run.body.speed);
@@ -131,10 +131,10 @@ async function begin() {
     requestAnimationFrame(frame);
   }
   words();
-  await view.ready();
+  await view.ready(world.ground.programs);
   document.body.classList.add('there');
   requestAnimationFrame((now) => { last = now; frame(now); });
-  Object.assign(globalThis, { hyper: { run, other, rider, look, world, view, METRE } });
+  Object.assign(globalThis, { hyper: { run, drift, look, world, view, METRE } });
 }
 
 begin().catch((e) => { $('wrong').textContent = `It will not start: ${e.message}`; $('wrong').hidden = false; throw e; });

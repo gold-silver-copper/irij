@@ -1,6 +1,6 @@
 # hyper surf
 
-Surf feathers of light over a sea of cloud, between fractal cathedrals, for ever. No score, no timer, no finish.
+Fractal islands over a sea of cloud, for ever and in every direction, to be surfed. No score, no timer, no finish.
 
 A new version of a game written twice in Rust, now in plain JavaScript for the browser: ES modules and WebGL2, with
 nothing to build or install.
@@ -9,14 +9,18 @@ nothing to build or install.
 
 ## What there is
 
-The movement (Counter-Strike: Source's, step by step), the hook, and the world. The way is made of feathers, ridges with
-two steep faces: each dips and rises to a leap, and the next begins under its end. Some have a second beside them, higher
-and narrower. Who falls is caught by the cloud and given back over the feather they left. The hours go by along the way,
-from evening through dusk and night to dawn.
+The movement (Counter-Strike: Source's, step by step), the hook, and the world: seventeen kinds of fractal, one to a cell
+of a lattice without end. Those with flat faces stand on a corner, so that every face of them is a surf; their finest
+detail is paint, not holes. Feathers, ridges with two steep faces, lead between them. Threads of light run over what can
+be ridden. The cloud throws back who falls into it, no crease holds anyone, and the hours lie side by side: ride on and
+the evening becomes dusk, night or dawn.
+
+The islands are one GLSL function, `src/field.js`. The graphics card cuts the ground near the player from it into
+triangles, which are drawn and ridden alike, and marches rays through the same function for all that lies farther off.
 
 - `src/body.js` the movement, `src/solid.js` what it is swept through, `src/hook.js` the hook, `src/run.js` the clock
-- `src/field.js` the way and the stone round it, once for the graphics card and once for the body
-- `src/feathers.js` what is surfed, `src/rider.js` one who rides by itself, behind the menu and in the tests
+- `src/field.js` the islands, `src/ground.js` the ground made from them, `src/feathers.js` the ways between
+- `src/world.js` all that is met, and the cloud
 - `src/render.js` the picture, `src/gl.js`; `src/sound.js`, `src/main.js` the page
-- `tests/movement.test.mjs` the numbers the movement is held to, `tests/world.test.mjs` that the world can be ridden,
+- `tests/movement.test.mjs` the numbers the movement is held to, `tests/world.test.mjs` the ways and the cloud,
   `tests/page.mjs` the page in a real browser

@@ -1,109 +1,414 @@
-// The world as numbers: the way that is ridden, and the stone that stands
-// round it, a distance to the nearest of it at any place. Twice, once for the
-// graphics card and once for the body and the hook, from the same constants.
+// The world, as one function of a place: how far the nearest surface is, and
+// its paint. It is GLSL and nothing else, so the ground that is ridden and the
+// horizon that is seen are made by the same lines.
 //
-// Metres, y up. The way goes on along -z for ever; `s` is how far along it.
+// Metres, y up. Islands of fractal stand in a sea of cloud, one to a cell of a
+// square lattice that goes on every way, of seventeen kinds. Those with flat
+// faces stand on a corner, which puts every face of them at 54.7 degrees: a
+// surf. A place is a cell, in whole numbers, and an offset from its corner, so
+// far out is as fine as near.
 
-/** A stage of the way: a feather and the leap after it (m). */
-export const PERIOD = 520;
-/** Between two cathedrals, how far one stands off the middle of its cell, and the least room to the next cell's. */
-const CELL = 900, STRAY = 70, ROOM = 100;
-/** The halos over every third leap, and the great cathedrals on the way: where the first stands and how far on the next. */
-const HALO = 104, HALOS = PERIOD * 3, GREAT = 2380, GREATS = PERIOD * 7;
-/** Whether a stage goes through one of those. */
-export const nave = (k) => k % 7 === 4;
-const SEED = 43;
-
-const { sin, cos, min, max, abs, floor, hypot } = Math;
-const clamp = (x, lo = 0, hi = 1) => min(hi, max(lo, x));
-const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a)); return t * t * (3 - 2 * t); };
-const times = (a, b) => Math.imul(a, b) >>> 0;
-
-/** A number from 0 to 1 for three whole ones, the same on the card. */
-export function roll(x, y, z) {
-  let h = (times(x, 0x8DA6B343) ^ times(y, 0xD8163841) ^ times(z, 0xCB1AB31F) ^ times(SEED, 0x27D4EB2F)) >>> 0;
+/** The side of a cell (m). Whole chunks fit in it. */
+export const PITCH = 1792;
+/** The cloud's middle. */
+export const DECK = -20;
+const SEED = 20803, times = (a, b) => Math.imul(a, b) >>> 0;
+/** A number from 0 to 1 for three whole ones, as the card has it. */
+export function roll(x, y, z, salt = 0) {
+  let h = (times(x, 0x8DA6B343) ^ times(y, 0xD8163841) ^ times(z, 0xCB1AB31F) ^ times(SEED + salt, 0x27D4EB2F)) >>> 0;
   h = times((h ^ (h >>> 15)) >>> 0, 0x2C1B3C6D);
   h = times((h ^ (h >>> 12)) >>> 0, 0x297A2D39);
   return ((h ^ (h >>> 15)) >>> 8) / 16777216;
 }
-/** Where the way is, across and up. */
-export const wayX = (s) => 190 * sin(s / 930) + 60 * sin(s / 410);
-export const wayY = (s) => -0.018 * s - 78 * smooth(0, 330, s) + 14 * sin(s / 700);
-
-/** Spires round a spire, each with its own round it, from the tip of the greatest: its size, how far off and how far down the next stand. */
-function spires(x, y, z, k, turn, out, fall) {
-  const c = cos(turn), n = sin(turn);
-  let a = (x * c - z * n) / k, b = y / k, e = (x * n + z * c) / k, near = 1e9;
-  for (let i = 0; i < 7; i++) {
-    near = min(near, k * (b > 0 ? hypot(a, b, e) : max(abs(a), abs(e)) - min(-b * 0.17, 0.4)) * 0.97);
-    a = abs(a); e = abs(e);
-    if (a < e) [a, e] = [e, a];
-    a -= out; b += fall;
-    [a, e] = [(a + e) * 1.41421356, (e - a) * 1.41421356];
-    b *= 2; k *= 0.5;
-  }
-  return near;
-}
-/** The nearest stone to a place. */
-export function stone(x, y, z) {
-  const s = -z, X = floor(x / CELL), Z = floor(z / CELL), across = x - wayX(s), over = y - wayY(s) - 12;
-  let u = x - (X + 0.5) * CELL, v = z - (Z + 0.5) * CELL, d = CELL / 2 - max(abs(u), abs(v)) + ROOM;
-  if (roll(X, Z, 1) > 0.2) {
-    u -= (roll(X, Z, 4) - 0.5) * 2 * STRAY; v -= (roll(X, Z, 5) - 0.5) * 2 * STRAY;
-    d = min(d, spires(u, y - wayY(-(Z + 0.5) * CELL) - 90 - 720 * roll(X, Z, 3) ** 2, v, 95 + 95 * roll(X, Z, 2), roll(X, Z, 6) * 6.2831853, 0.44 + 0.26 * roll(X, Z, 7), 1 + 0.7 * roll(X, Z, 8)));
-  }
-  const g = GREAT + max(0, floor((s - GREAT) / GREATS + 0.5)) * GREATS;
-  d = min(d, spires(x - wayX(g), y - wayY(g) - 640, z + g, 250, 0.785398, 0.62, 1.35), GREATS - 400 - max(0, s < g ? 0 : s - g, s < GREAT ? 0 : g - s));
-  const rib = s / 20 - floor(s / 20);
-  d = max(d, (98 - 1.5 * smooth(0.80, 0.90, rib) - hypot(abs(across) + 34, over)) * 0.7);
-  const to = abs(((s + 35 + HALOS / 2) % HALOS + HALOS) % HALOS - HALOS / 2);
-  return min(d, (max(abs(hypot(across, over) - HALO) * 0.9, to) - 3.2) * 0.9);
-}
+/** Where the sun stands. */
+export const SUNWARD = [0.30, 0.17, -1];
 
 export const FIELD = `
-const float CELL = ${CELL}.0, HALOS = ${HALOS}.0, GREAT = ${GREAT}.0, GREATS = ${GREATS}.0;
-float roll(ivec3 c) {
-  uvec3 u = uvec3(c) * uvec3(0x8DA6B343u, 0xD8163841u, 0xCB1AB31Fu);
-  uint h = u.x ^ u.y ^ u.z ^ (${SEED}u * 0x27D4EB2Fu);
-  h ^= h >> 15u; h *= 0x2C1B3C6Du; h ^= h >> 12u; h *= 0x297A2D39u;
-  return float((h ^ (h >> 15u)) >> 8u) / 16777216.0;
+const uint SEED = ${SEED}u;
+const float PITCH = ${PITCH}.0, TAU = 6.28318530718, INSIDE = 1e-5, REACH = 640.0;
+const vec3 SUN = normalize(vec3(${SUNWARD.map((v) => v.toFixed(2)).join(', ')}));
+struct Skin { float d, tone, glow; };
+
+float max3(vec3 v) { return max(v.x, max(v.y, v.z)); }
+float min3(vec3 v) { return min(v.x, min(v.y, v.z)); }
+float smin(float a, float b, float k) { float h = max(k - abs(a - b), 0.0) / k; return min(a, b) - h * h * k * 0.25; }
+float smax(float a, float b, float k) { return -smin(-a, -b, k); }
+Skin nearer(Skin a, Skin b) { if (b.d < a.d) return b; return a; }
+vec3 spin(vec4 q, vec3 v) { return v * (q.w * q.w - dot(q.xyz, q.xyz)) + q.xyz * (dot(v, q.xyz) * 2.0) + cross(q.xyz, v) * (q.w * 2.0); }
+/** Into x >= y >= z >= 0. */
+vec3 foldCube(vec3 p) {
+  p = abs(p);
+  if (p.x < p.y) p = p.yxz;
+  if (p.y < p.z) p = p.xzy;
+  if (p.x < p.y) p = p.yxz;
+  return p;
 }
-float wayX(float s) { return 190.0 * sin(s / 930.0) + 60.0 * sin(s / 410.0); }
-float wayY(float s) { return -0.018 * s - 78.0 * smoothstep(0.0, 330.0, s) + 14.0 * sin(s / 700.0); }
-/** The nearer of d and the spires, and which of the seven sizes it is. */
-vec2 spires(vec2 d, vec3 q, float k, float turn, float out_, float fall) {
-  q = vec3(q.x * cos(turn) - q.z * sin(turn), q.y, q.x * sin(turn) + q.z * cos(turn)) / k;
+uint bitsOf(ivec3 c, uint salt) {
+  uvec3 u = uvec3(c) * uvec3(0x8DA6B343u, 0xD8163841u, 0xCB1AB31Fu);
+  uint h = u.x ^ u.y ^ u.z ^ (salt * 0x27D4EB2Fu);
+  h ^= h >> 15u; h *= 0x2C1B3C6Du; h ^= h >> 12u; h *= 0x297A2D39u;
+  return h ^ (h >> 15u);
+}
+float roll(ivec3 c, uint salt) { return float(bitsOf(c, salt) >> 8u) / 16777216.0; }
+vec4 turnOf(ivec3 c, uint salt) {
+  vec3 axis = vec3(roll(c, salt), roll(c, salt ^ 0x51u), roll(c, salt ^ 0xA2u)) - 0.5;
+  float half_ = roll(c, salt ^ 0xF3u) * TAU * 0.5;
+  return vec4(normalize(axis + vec3(0.0, 1e-6, 0.0)) * sin(half_), cos(half_));
+}
+
+// Shapes and fractals: a distance never longer than the true one, and an orbit trap.
+float torus(vec3 p, float big, float small) { return length(vec2(length(p.xz) - big, p.y)) - small; }
+vec2 apollonian(vec3 z, float inversion, int folds) {
+  float scale = 1.0, trap = 1e30;
+  for (int i = 0; i < folds; i++) {
+    z = fract(z * 0.5 + 0.5) * 2.0 - 1.0;
+    float r2 = max(dot(z, z), 1e-6), k = inversion / r2;
+    trap = min(trap, r2); z *= k; scale *= k;
+  }
+  return vec2(0.25 * abs(z.y) / scale, clamp(sqrt(trap), 0.0, 1.0));
+}
+vec2 gyroid(vec3 p, float period, float wall) {
+  float k = TAU / period;
+  vec3 s = sin(p * k), c = cos(p * k);
+  float g = dot(s, c.yzx);
+  return vec2((abs(g) - wall * k * 0.5) / (1.75 * k), clamp(g * 0.5 + 0.5, 0.0, 1.0));
+}
+vec2 diamond(vec3 p, float period, float wall) {
+  float k = TAU / period;
+  vec3 s = sin(p * k), c = cos(p * k);
+  float g = s.x * s.y * s.z + s.x * c.y * c.z + c.x * s.y * c.z + c.x * c.y * s.z;
+  return vec2((abs(g) - wall * k * 0.5) / (2.45 * k), clamp(g / 2.84 + 0.5, 0.0, 1.0));
+}
+vec2 mandelbox(vec3 p, float s, int folds) {
+  vec3 z = p;
+  float dr = 1.0, trap = 1e30;
+  for (int i = 0; i < folds; i++) {
+    z = clamp(z, -1.0, 1.0) * 2.0 - z;
+    float r2 = dot(z, z), f = r2 < 0.25 ? 4.0 : r2 < 1.0 ? 1.0 / r2 : 1.0;
+    trap = min(trap, r2);
+    z = z * f * s + p; dr = dr * f * s + 1.0;
+    if (dot(z, z) > 1e4) return vec2(length(z) / dr * 0.5, min(sqrt(trap) * 0.5, 1.0));
+  }
+  return vec2(-INSIDE, min(sqrt(trap) * 0.5, 1.0));
+}
+vec2 julia(vec3 p, float w, float tilt) {
+  const vec4 C = vec4(-0.2, 0.75, 0.0, 0.1);
+  vec4 z = vec4(p, w + tilt * p.y);
+  float dz2 = 1.0, m2 = dot(z, z), trap = 1e30;
+  for (int i = 0; i < 9; i++) {
+    dz2 *= 4.0 * m2;
+    z = vec4(z.x * z.x - dot(z.yzw, z.yzw), 2.0 * z.x * z.yzw) + C;
+    m2 = dot(z, z); trap = min(trap, m2);
+    if (m2 > 1024.0) break;
+  }
+  return vec2(m2 > 4.0 ? 0.25 * sqrt(m2) * log(m2) / sqrt(dz2) / (1.0 + tilt) : -INSIDE, min(sqrt(trap), 1.0));
+}
+vec3 bulbStep(vec3 z, float r, float power, vec3 p) {
+  float a = acos(clamp(z.z / max(r, 1e-6), -1.0, 1.0)) * power, b = atan(z.y, z.x) * power;
+  return vec3(sin(a) * cos(b), sin(b) * sin(a), cos(a)) * pow(r, power) + p;
+}
+vec2 mandelbulb(vec3 p) {
+  vec3 z = p;
+  float dr = 1.0, trap = 1e30;
+  for (int i = 0; i < 8; i++) {
+    float r = length(z);
+    trap = min(trap, r);
+    if (r > 2.0) return vec2(0.5 * log(r) * r / dr, min(trap, 1.0));
+    dr = pow(r, 7.0) * 8.0 * dr + 1.0;
+    z = bulbStep(z, r, 8.0, p);
+  }
+  return vec2(-INSIDE, min(trap, 1.0));
+}
+vec3 wrapped(vec3 p) { return abs(mod(p + 1.0, 2.0) - 1.0); }
+vec2 vaults(vec3 p, int levels, float radius) {
+  float d = -1e30, tone = 0.0, s = 1.0;
+  for (int k = 0; k < levels; k++) {
+    vec3 u = wrapped(p * s);
+    float solid = (radius - min(length(u.yz), min(length(u.zx), length(u.xy)))) / s;
+    if (solid > d) { d = solid; tone = float(k) / float(levels); }
+    s *= 3.0;
+  }
+  return vec2(d, tone);
+}
+vec4 bubble(int i) {
+  const float BIG = 0.4494903, GAP = 0.289898;
+  if (i == 8) return vec4(0.0, 0.0, 0.0, 1.0 - 2.0 * BIG);
+  int k = i & 3;
+  vec3 way = vec3(k < 2 ? 1.0 : -1.0, (k & 1) == 0 ? 1.0 : -1.0, k == 0 || k == 3 ? 1.0 : -1.0) * 0.5773503;
+  return i < 4 ? vec4(way * (1.0 - BIG), BIG) : vec4(-way * (1.0 - GAP), GAP);
+}
+vec3 foam(vec3 q) {
+  const float FILM = 0.054, LEAST = 0.006;
+  float size = 1.0, d = 1e30;
+  vec2 near = vec2(0.0);
+  for (int level = 0; level <= 4; level++) {
+    float r = length(q), t = max(FILM * size, LEAST), shell = max(r - size, size - t - r);
+    if (shell < d) { d = shell; near = vec2(float(level) / 4.0, clamp(q.y / max(r, 1e-6), -1.0, 1.0)); }
+    if (level == 4 || r > size) break;
+    bool inside = false;
+    vec4 held = vec4(0.0);
+    float others = 1e30;
+    for (int i = 0; i < 9; i++) {
+      vec4 b = bubble(i) * size;
+      if (b.w < LEAST * 4.0) continue;
+      float to = length(q - b.xyz) - b.w;
+      if (to < 0.0 && !inside) { inside = true; held = b; } else others = min(others, max(to, 0.0));
+    }
+    d = min(d, others);
+    if (!inside) break;
+    q = (q - held.xyz).zyx * vec3(-1.0, 1.0, 1.0);
+    size = held.w;
+  }
+  return vec3(d, near);
+}
+vec2 hybrid(vec3 p, float boxScale) {
+  vec3 z = p;
+  float dr = 1.0, box = 1e30, bulb = 1e30, r = 0.0;
+  for (int k = 0; k < 10; k++) {
+    r = length(z);
+    if (r > 16.0) break;
+    if ((k & 1) == 0) {
+      z = clamp(z, -1.0, 1.0) * 2.0 - z;
+      float r2 = dot(z, z), f = r2 < 0.25 ? 4.0 : r2 < 1.0 ? 1.0 / r2 : 1.0;
+      box = min(box, r2);
+      z = z * f * boxScale + p; dr = dr * f * boxScale + 1.0;
+    } else {
+      bulb = min(bulb, r * r);
+      dr = pow(r, 4.0) * 5.0 * dr + 1.0;
+      z = bulbStep(z, r, 5.0, p);
+    }
+  }
+  float tone = box < bulb ? 0.45 * min(sqrt(box), 1.0) : 0.55 + 0.45 * min(sqrt(bulb), 1.0);
+  return vec2(r > 16.0 ? 0.25 * log(r) * r / dr : -INSIDE, tone);
+}
+
+// A bent Mandelbrot plane: the period-three bulb, its flank, the neck and the great wall of the cardioid.
+Skin wave(vec3 p, float swell, float tide) {
+  float s = -p.z;
+  float rise = smax(0.0, s - 2240.0, 540.0);
+  float v = -0.813 + 0.000133 * s + 0.00076 * rise;
+  float bend = smoothstep(1390.0, 2200.0, s);
+  float scale = mix(2000.0, 0.495 * s, bend);
+  float fall = smin(1.45 * max(0.0, s - 5.0), 300.0 + 0.18 * s, 100.0);
+  float y = mix(1.0 - fall + 1.48 * rise, s * (0.189 + 0.50 * v), smoothstep(1670.0, 2590.0, s));
+  float angle = (p.y / max(s, 1430.0) - 0.189) * 2.0;
+  vec2 c = vec2(p.x / scale + mix(-0.122561, 0.04, bend), mix(v, angle, bend));
+  float over = p.y - y;
+  float bound = max(max(abs(over + 130.0) - 468.0, 0.9 * (abs(p.x + 1360.0) - 2840.0)), abs(s - 1970.0) - 2390.0);
+  if (bound > 80.0) return Skin(0.28 * bound, 0.14, 0.0);
+
+  // |lambda| of the main cardioid, and the period-two disc.
+  vec2 w = vec2(1.0, 0.0) - 4.0 * c;
+  float rho = length(w), mu = sqrt(max(0.0, 1.0 + rho - sqrt(max(0.0, 2.0 * (rho + w.x)))));
+  float disc = 4.0 * length(c + vec2(1.0, 0.0)), level = min(mu, disc), coast = 0.0, band = 0.0;
+  if (level < 1.0) {
+    coast = (level - 1.0) * (mu < disc ? 550.0 * sqrt(rho) : 500.0);
+    band = 0.5 + 0.34 * cos(23.0 * level) + 0.16 * cos(49.0 * level);
+  } else {
+    vec2 z = vec2(0.0), dz = z;
+    for (int i = 0; i < 32; i++) {
+      dz = 2.0 * vec2(z.x * dz.x - z.y * dz.y, z.x * dz.y + z.y * dz.x) + vec2(1.0, 0.0);
+      z = vec2(z.x * z.x - z.y * z.y, 2.0 * z.x * z.y) + c;
+      float m = dot(z, z);
+      if (m > 64.0) {
+        coast = 0.20 * scale * sqrt(m) * log(m) / max(length(dz), 1.0);
+        band = 0.5 + 0.5 * cos(1.4 * float(i) - log(log(m)) * 2.0);
+        break;
+      }
+    }
+  }
+  float basin = max(0.0, -coast), carousel = basin * 0.047 + 1.7 * sin(c.y * 14.0 + tide);
+  float terraces = 31.0 * sin(carousel) + 8.0 * sin(3.0 * carousel);
+  float relief = min(320.0, basin * 0.55 + smoothstep(0.0, 32.0, basin) * terraces);
+  float lip = smoothstep(-18.0, -1.0, coast - 4.0);
+  float tone = mix(0.088 + 0.111 * band + 0.035 * cos(carousel) + 0.036 * smoothstep(-270.0, 0.0, coast), 0.235 + 0.08 * band, lip);
+  float glow = 0.095 * lip, lift = relief;
+  if (s < 2060.0) {
+    // A hollow in the bulb: banks either side that narrow, then let go. A spine
+    // rises between them, so that there is no floor, only faces, and the whole of it
+    // winds, so that who goes straight on from the start comes down on a face.
+    float estuary = smoothstep(80.0, 530.0, s), spine = smoothstep(60.0, 270.0, s);
+    float radial = abs(p.x - 34.0 * smoothstep(50.0, 230.0, s) * cos(0.0075 * (s - 230.0)) * (1.0 - smoothstep(800.0, 1100.0, s)));
+    float edge = 18.0 + spine * (30.0 + 16.0 * sin(s * 0.009 + tide)), crest = (radial > edge ? radial - edge : (edge - radial) * spine) * 1.48;
+    float width = 202.0 - 0.00012 * (s - 475.0) * (s - 475.0) - 92.0 * estuary;
+    float bank = max(0.0, smin(crest, width + swell * sin(0.003 * s), 32.0));
+    float shelf = length((c - vec2(-0.122561, -0.744862)) * 2000.0) * 0.069 + tide;
+    float cut = 1.0 - smoothstep(0.1, 1.2, abs(sin(shelf))), swash = estuary * (1.0 - smoothstep(980.0, 1290.0, s));
+    float reefs = (14.0 * sin(shelf) + 8.0 * sin(shelf * 2.0)) * swash, channel = 1.0 - smoothstep(1250.0, 2060.0, s);
+    lift = mix(relief, bank + reefs, channel);
+    float rim = smoothstep(-22.0, -3.0, crest - width), seam = 1.0 - smoothstep(0.0, 7.0, abs(crest - 17.0));
+    float tip = 1.0 - smoothstep(0.0, 4.0, abs(s - 5.0)), tint = 0.095 + 0.10 * smoothstep(8.0, 165.0, radial) + 0.06 * swash * cut;
+    tone = mix(tone, min(0.315, tint + 0.115 * max(rim, max(tip, seam))), channel);
+    glow = mix(glow, 0.17 * rim + 0.05 * seam, channel);
+  }
+  vec2 local = vec2(p.x + s, p.x - s) * 0.70710678;
+  // The way east leaves over a plane of its own, with banks to ride on either side.
+  float above = p.y - 1.0 + 1.1 * max(0.0, local.x - 12.0), level2 = above * 0.67;
+  float gate = min((38.0 + 0.7 * max(above, 0.0) - abs(local.y)) * 0.68, local.x - 24.0), fork_ = min(gate, max(level2, local.x - 212.0));
+  tone = mix(tone, 0.212, smoothstep(-6.0, 2.0, fork_));
+  float shore = (coast - 3.0) * 0.5;
+  // The air over the launch, cut out by name so that no step strides past its banks.
+  float headroom = min(p.y - 1.0, min(18.0 - abs(p.x), 80.0 - s));
+  float top = max((over - lift) * 0.34, headroom);
+  float depth = (-over - 102.0 - relief * 0.56 + min(lift, 0.0)) * 0.31;
+  // The neck, punched right through.
+  float flume = 66.0 - length(vec2(p.x, (s - 1200.0) * 0.27));
+  float island = max(max(shore, top), max(depth, max(flume, fork_)));
+  float spur = max(max(level2, -p.y - 68.0), max((46.0 - p.x) * 0.9 + above * 0.5, abs(local.y) - 14.0));
+  return Skin(min(island, spur), tone, glow);
+}
+
+// The four with flat faces, about 640 m from the middle to a corner. Their
+// great holes are cut; the small ones would stop who rides there, and are paint.
+Skin menger(vec3 q) {
+  vec3 o = foldCube(q);
+  float d = o.x - 370.0, h = 123.3333, tone = 0.86;
+  for (int i = 0; i < 5; i++) {
+    vec3 a = foldCube(mod(q + 3.0 * h, 6.0 * h) - 3.0 * h);
+    float cut = h - a.y;
+    if (i < 2) { if (cut > d) { d = cut; tone = 0.12 + 0.12 * float(i); } }
+    else if (cut > 0.0 && d < h && tone > 0.8) tone = 0.24 + 0.11 * float(i);
+    h /= 3.0;
+  }
+  return Skin(d, tone, 0.0);
+}
+Skin tetra(vec3 z) {
+  float scale = 1.0 / 370.0, d = 0.0, tone = 0.92;
+  z *= scale;
+  for (int k = 0; k < 7; k++) {
+    if (z.x + z.y < 0.0) z.xy = -z.yx;
+    if (z.x + z.z < 0.0) z.xz = -z.zx;
+    if (z.y + z.z < 0.0) z.yz = -z.zy;
+    z = z * 2.0 - 1.0; scale *= 2.0;
+    float e = (max(max(z.x + z.y - z.z, z.x - z.y + z.z), max(-z.x + z.y + z.z, -z.x - z.y - z.z)) - 1.0) * 0.57735 / scale;
+    if (k < 2) d = e; else if (e > d + 0.6 && tone > 0.9) tone = 0.10 + 0.11 * float(k);
+  }
+  return Skin(d, tone, 0.0);
+}
+Skin cross_(vec3 p) {
+  float d = max3(abs(p)) - 370.0, h = 370.0, tone = 0.90;
+  for (int k = 0; k < 5; k++) {
+    vec3 u = abs(mod(p + h, 2.0 * h) - h);
+    float kept = min(max(u.y, u.z), min(max(u.z, u.x), max(u.x, u.y))) - h / 3.0;
+    if (k < 2) { if (kept > d) { d = kept; tone = 0.62 - 0.2 * float(k); } }
+    else if (kept > 0.0 && tone > 0.4) tone = min(tone, 0.10 + 0.10 * float(k));
+    h /= 3.0;
+  }
+  return Skin(d, tone, 0.0);
+}
+Skin octaflake(vec3 q) {
+  float size = 640.0, d = 0.0, tone = 0.90;
+  for (int i = 0; i < 7; i++) {
+    size *= 0.5; q = foldCube(q) - vec3(size, 0.0, 0.0);
+    float e = (dot(abs(q), vec3(1.0)) - size) * 0.57735;
+    if (i < 1) d = e; else if (e > d + 0.6 && tone > 0.89) tone = 0.08 + 0.11 * float(i);
+  }
+  return Skin(d, tone, 0.0);
+}
+/** With one corner of a cube straight up. */
+vec3 cornered(vec3 p) { return p.x * vec3(0.70710678, -0.70710678, 0.0) + p.y * vec3(0.57735027) + p.z * vec3(0.40824829, 0.40824829, -0.81649658); }
+Skin spires(vec3 q) {
+  Skin s = Skin(1e30, 0.0, 0.0);
+  float k = 250.0;
+  q = vec3(q.x, q.y - 600.0, q.z) / k;
   for (int i = 0; i < 7; i++) {
     float e = k * 0.97 * (q.y > 0.0 ? length(q) : max(abs(q.x), abs(q.z)) - min(-q.y * 0.17, 0.4));
-    if (e < d.x) d = vec2(e, float(i));
+    if (e < s.d) s = Skin(e, float(i) / 7.0, 0.0);
     q.xz = abs(q.xz);
     if (q.x < q.z) q.xz = q.zx;
-    q.x -= out_; q.y += fall;
+    q.x -= 0.62; q.y += 1.35;
     q.xz = vec2(q.x + q.z, q.z - q.x) * 0.70710678;
     q *= 2.0; k *= 0.5;
   }
-  return d;
+  return s;
 }
-/** How far, and what: 0 to 6 a cathedral's part, the greatest first, 7 where the way was cut through it, 8 a halo. */
-vec2 stone(vec3 p) {
-  float s = -p.z;
-  ivec2 id = ivec2(floor(p.xz / CELL));
-  vec2 l = p.xz - (vec2(id) + 0.5) * CELL, off = vec2(p.x - wayX(s), p.y - wayY(s) - 12.0);
-  vec2 d = vec2(CELL * 0.5 - max(abs(l.x), abs(l.y)) + ${ROOM}.0, 0.0);
-  if (roll(ivec3(id, 1)) > 0.2) {
-    float high = 90.0 + 720.0 * pow(roll(ivec3(id, 3)), 2.0);
-    l -= (vec2(roll(ivec3(id, 4)), roll(ivec3(id, 5))) - 0.5) * ${2 * STRAY}.0;
-    d = spires(d, vec3(l.x, p.y - wayY(-(float(id.y) + 0.5) * CELL) - high, l.y), 95.0 + 95.0 * roll(ivec3(id, 2)), roll(ivec3(id, 6)) * 6.2831853, 0.44 + 0.26 * roll(ivec3(id, 7)), 1.0 + 0.7 * roll(ivec3(id, 8)));
+/** One island about its middle, some 640 m out at most. */
+Skin island(int kind, vec3 q, float habit) {
+  vec2 b;
+  Skin s;
+  // The first five, which are ridden best, come twice as often.
+  if (kind == 0) return menger(cornered(q));
+  if (kind == 1) return octaflake(q);
+  if (kind == 2) return tetra(q);
+  if (kind == 3) return cross_(cornered(q));
+  if (kind == 4) { b = julia(q / 420.0, 0.08 + 0.2 * habit, 0.08); return Skin(b.x * 246.0 - 3.0, b.y, 0.0); }
+  if (kind == 5) { b = mandelbulb(q.xzy / 520.0); return Skin(b.x * 367.0 - 3.0, b.y, 0.0); }
+  if (kind == 6) { b = mandelbox(cornered(q) / 88.0, 2.85 + 0.39 * habit, 8); return Skin(b.x * 88.0 - 1.5, b.y, 0.0); }
+  if (kind == 7) { b = apollonian(q / 560.0, 1.72 + habit * 0.25, 5); return Skin(b.x * 560.0 - 2.0, b.y, 0.0); }
+  if (kind == 8) { b = hybrid(q / 1800.0, 2.0 + 0.28 * habit); return Skin(b.x * 1800.0 - 3.0, b.y, 0.0); }
+  if (kind == 9) { b = gyroid(q, 420.0 + 240.0 * habit, 26.0); return Skin(b.x, b.y, 0.0); }
+  if (kind == 10) { b = diamond(q, 300.0, 50.0); return Skin(max(diamond(q, 900.0, 140.0).x, -b.x), b.y, 0.0); }
+  if (kind == 11) { vec3 f = foam(q / 620.0); return Skin(max(f.x * 620.0, vaults(q / 520.0, 2, 0.39).x * 520.0), 0.5 + 0.5 * f.z, 0.0); }
+  if (kind == 12) { vec3 c = cornered(q); b = vaults(c / 370.0, 4, 0.46 + 0.09 * habit); return Skin(max(b.x * 370.0, max3(abs(c)) - 370.0), b.y, 0.0); }
+  if (kind == 13) { b = apollonian(q / 260.0, 1.85, 4); return Skin(max(torus(q.xzy, 430.0, 200.0), b.x * 260.0 - 2.0), b.y, 0.0); }
+  if (kind == 14) {
+    float scale = 430.0;
+    q = q.xzy;
+    s = Skin(1e30, 0.5, 0.0);
+    for (int i = 0; i < 4; i++) {
+      s = nearer(s, Skin(torus(q, scale, scale * (0.11 + 0.05 * habit)), 0.25 * float(i), 0.0));
+      float sector = TAU / 8.0, a = atan(q.z, q.x), to = abs(a - round(a / sector) * sector), r = length(q.xz);
+      q = vec3(r * sin(to), r * cos(to) - scale, q.y);
+      scale *= 0.37;
+    }
+    return s;
   }
-  // The great ones stand on the way itself, and it goes through.
-  float g = GREAT + max(0.0, floor((s - GREAT) / GREATS + 0.5)) * GREATS;
-  d = spires(d, vec3(p.x - wayX(g), p.y - wayY(g) - 640.0, p.z + g), 250.0, 0.785398, 0.62, 1.35);
-  d.x = min(d.x, GREATS - 400.0 - (s < GREAT ? 0.0 : abs(s - g)));
-  // A nave: two arcs that meet over the way and under it, and a rib every twenty metres.
-  float cut = (98.0 - 1.5 * smoothstep(0.80, 0.90, fract(s / 20.0)) - length(vec2(abs(off.x) + 34.0, off.y))) * 0.7;
-  if (cut > d.x) d = vec2(cut, 7.0);
-  float to = abs(mod(s + 35.0 + HALOS * 0.5, HALOS) - HALOS * 0.5), halo = (max(abs(length(off) - ${HALO}.0) * 0.9, to) - 3.2) * 0.9;
-  if (halo < d.x) d = vec2(halo, 8.0);
-  return d;
+  if (kind == 15) { s = wave(q * 3.3 + vec3(-1100.0, 90.0, -2460.0), 38.0 * habit, TAU * habit); s.d /= 3.3; s.tone = s.tone * 3.0; return s; }
+  return spires(q);
 }
+
+/** The world at 'at' metres from the corner of cell 'home'. The third number of a cell is nothing: the lattice is flat. */
+Skin world(ivec3 home, vec3 at) {
+  vec2 step_ = floor(at.xz / PITCH), l = at.xz - (step_ + 0.5) * PITCH;
+  ivec3 id = ivec3(home.x + int(step_.x), 0, home.z + int(step_.y));
+  float height = float(home.y) * PITCH + at.y;
+  uint bits = bitsOf(id, SEED), more = bitsOf(id, SEED + 1u);
+  float habit = float(bits & 255u) / 255.0, size = 0.62 + 0.38 * float((bits >> 8u) & 255u) / 255.0, up = float((bits >> 16u) & 255u) / 255.0, turn = float(bits >> 24u) / 255.0 * TAU;
+  // One in four floats clear of the cloud.
+  vec3 p = vec3(l.x, height - ((more & 3u) == 0u ? 560.0 + 260.0 * up : 40.0 + 270.0 * up), l.y) - vec3(float((more >> 8u) & 255u) / 127.5 - 1.0, 0.0, float((more >> 16u) & 255u) / 127.5 - 1.0) * 80.0;
+  p.xz = mat2(cos(turn), sin(turn), -sin(turn), cos(turn)) * p.xz;
+  // No other cell's island comes nearer than this.
+  Skin best = Skin(PITCH * 0.5 - max(abs(l.x), abs(l.y)) + 165.0, 0.0, 0.0);
+  float bound = length(p) - REACH * size;
+  if (bound < best.d) {
+    if (bound > 60.0) best.d = bound;
+    else {
+      Skin rock = island(int(((more >> 2u) % 22u) % 17u), p / size, habit);
+      rock.d = max(rock.d * size * 0.94, bound);
+      // Its paint: one of six, and a slow change over the whole of it.
+      rock.tone = float((more >> 24u) % 6u) + clamp(0.10 + 0.62 * clamp(rock.tone, 0.0, 1.0) + 0.20 * clamp(0.5 + p.y / (REACH * size * 2.0), 0.0, 1.0), 0.0, 0.96);
+      best = rock;
+    }
+  }
+  // Some crossings have a halo over them.
+  vec2 c = l - mix(vec2(-0.5), vec2(0.5), greaterThan(l, vec2(0.0))) * PITCH;
+  ivec3 corner = ivec3(id.x + (l.x > 0.0 ? 1 : 0), 1, id.z + (l.y > 0.0 ? 1 : 0));
+  if ((bitsOf(corner, SEED) & 7u) < 4u) {
+    float halo = (max(abs(length(c) - 170.0), abs(height - 260.0)) - 4.0) * 0.9;
+    if (halo < best.d) best = Skin(halo, 0.9, 1.0);
+  }
+  return best;
+}
+
+// The paint: six stones, five shades of each from the deep to the bright.
+const vec3 DYES[30] = vec3[30](
+  vec3(0.36, 0.22, 0.20), vec3(0.62, 0.40, 0.28), vec3(0.84, 0.64, 0.42), vec3(0.95, 0.83, 0.62), vec3(1.00, 0.95, 0.84),
+  vec3(0.26, 0.10, 0.24), vec3(0.55, 0.18, 0.30), vec3(0.85, 0.36, 0.32), vec3(0.97, 0.62, 0.46), vec3(1.00, 0.86, 0.72),
+  vec3(0.05, 0.22, 0.26), vec3(0.08, 0.42, 0.42), vec3(0.24, 0.66, 0.56), vec3(0.58, 0.86, 0.70), vec3(0.90, 0.98, 0.86),
+  vec3(0.09, 0.12, 0.34), vec3(0.16, 0.28, 0.60), vec3(0.32, 0.54, 0.84), vec3(0.62, 0.82, 0.96), vec3(0.93, 0.98, 1.00),
+  vec3(0.30, 0.16, 0.38), vec3(0.54, 0.30, 0.58), vec3(0.80, 0.52, 0.74), vec3(0.95, 0.76, 0.84), vec3(1.00, 0.94, 0.94),
+  vec3(0.12, 0.11, 0.15), vec3(0.28, 0.24, 0.28), vec3(0.58, 0.40, 0.30), vec3(0.94, 0.62, 0.28), vec3(1.00, 0.88, 0.58));
+/** Linear, and darker where it is shut in. */
+vec3 paint(float tone, float open) {
+  int k = clamp(int(tone), 0, 5) * 5;
+  float t = fract(tone) * 4.0;
+  int i = min(int(t), 3);
+  return pow(mix(DYES[k + i], DYES[k + i + 1], t - float(i)), vec3(2.2)) * (0.30 + 0.70 * open);
+}
+/** How open a surface is, 0.25 to 1, from the field at it and at 0.6 and 1.2 cells out. */
+float openness(float here, vec2 taps, float cell) {
+  float near = cell * 0.6;
+  return clamp(1.0 - 0.55 * (max(near + here - taps.x, 0.0) / near + 0.6 * max(2.0 * near + here - taps.y, 0.0) / (2.0 * near)), 0.25, 1.0);
+}
+const vec3 TETRA[4] = vec3[4](vec3(1.0, -1.0, -1.0), vec3(-1.0, -1.0, 1.0), vec3(-1.0, 1.0, -1.0), vec3(1.0));
 `;
