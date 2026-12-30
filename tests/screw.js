@@ -1,7 +1,7 @@
-// The first place: one ramp wound down round a column. Every turn hangs under
+// A ramp to try riders on: one ramp wound down round a column. Every turn hangs under
 // the last, so who falls off comes down on it again, faster.
 
-import { add, along, cross, mul, sub, unit } from './vec.js';
+import { add, along, cross, mul, sub, unit } from '../src/vec.js';
 
 const TURNS = 9, RADIUS = 6200, PITCH = 2700, FIRST_DROP = 1500;
 const HIGH = 720, STEP = 0.028;

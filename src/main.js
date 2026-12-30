@@ -1,11 +1,10 @@
 // The page: hands, eyes and ears round a run.
 
 import { METRE, PRESETS } from './body.js';
+import { Ground } from './ground.js';
 import { reaches, tie } from './hook.js';
 import { Renderer } from './render.js';
 import { Run } from './run.js';
-import { screw } from './screw.js';
-import { Mesh } from './solid.js';
 import { Sound } from './sound.js';
 import { aim, basis, sub } from './vec.js';
 
@@ -18,11 +17,14 @@ const kept = { preset: 'surf', sensitivity: 4, sound: true };
 try { Object.assign(kept, JSON.parse(localStorage.getItem('hyper-surf')) ?? {}); } catch { /* Nothing is kept then. */ }
 const keep = () => { try { localStorage.setItem('hyper-surf', JSON.stringify(kept)); } catch { /* As above. */ } };
 
-function begin() {
-  const { triangles, start } = screw(), world = new Mesh(triangles), run = new Run(world, start), view = new Renderer($('view'), triangles);
-  const look = { yaw: start.yaw, pitch: 0 }, down = new Set();
-  let yawWas = look.yaw, thrown = false, released = false, zoom = 0, playing = false, begun = false, last = 0, sound = null;
-  const again = () => { run.again(); Object.assign(look, { yaw: start.yaw, pitch: 0 }); yawWas = look.yaw; };
+/** On the crest, over the whole of the drop. */
+const START = { pos: [0, 1.02 * METRE, 1.5 * METRE], yaw: 0, pitch: 0.12 };
+
+async function begin() {
+  const view = new Renderer($('view')), world = new Ground(view.gl), start = START, run = new Run(world, start);
+  const look = { yaw: start.yaw, pitch: start.pitch }, down = new Set();
+  let yawWas = look.yaw, thrown = false, released = false, zoom = 0, playing = false, last = 0, sound = null, bite = null;
+  const again = () => { run.again(); Object.assign(look, { yaw: start.yaw, pitch: start.pitch }); yawWas = look.yaw; };
   const axis = (plus, minus) => down.has(plus) - down.has(minus);
 
   // Menus: words, and the world behind them.
@@ -47,7 +49,6 @@ function begin() {
     playing = document.pointerLockElement === $('view');
     document.body.classList.toggle('playing', playing);
     $('play').textContent = 'on';
-    begun ||= playing;
     down.clear();
     if (playing && kept.sound) sound ??= new Sound();
     sound?.rest(!playing || !kept.sound);
@@ -84,7 +85,11 @@ function begin() {
   function frame(now) {
     const dt = Math.min((now - last) / 1000, 0.25);
     last = now;
-    if (playing) {
+    view.pace(dt);
+    world.tend(run.body.pos, run.body.vel);
+    // The clock waits for the ground, if ever that is late.
+    const there = world.ready(run.body.pos, run.body.vel);
+    if (playing && there) {
       const yaw = look.yaw, from = yawWas;
       run.play(dt, (share) => {
         const ask = {
@@ -95,16 +100,15 @@ function begin() {
         yawWas = ask.yaw;
         return ask;
       }, (told) => {
-        if (told.bit) sound?.hit(2600, 1.2, 0.03);
+        if (told.bit) { bite = { at: run.hook.claw, left: 1 }; sound?.hit(2600, 1.2, 0.03); }
         if (told.land > 120) sound?.hit(140, Math.min(2.5, told.land / 400), 0.06);
       });
       sound?.air(Math.hypot(...run.body.vel), Boolean(run.body.surf));
     }
     zoom += Math.sign(down.has('ShiftLeft') - zoom) * Math.min(Math.abs(down.has('ShiftLeft') - zoom), dt / 0.2);
-    // Before the first time in, the whole of it from outside, going slowly round.
-    const turn = 0.9 + now * 0.00004, eye = begun ? run.look() : [Math.cos(turn) * 15500, 1500, Math.sin(turn) * 15500];
-    const from = begun ? look : { yaw: Math.atan2(-Math.cos(turn), Math.sin(turn)) - 0.28, pitch: -0.3 };
-    view.draw({ eye, ...from, fov: 2 * Math.atan(Math.tan(FOV / 2) / (1 + (ZOOM - 1) * zoom)), lines: strands(eye) });
+    if (bite && (bite.left -= dt / 0.9) <= 0) bite = null;
+    const eye = run.look();
+    view.draw({ eye, ...look, ground: world, bite, now, fov: 2 * Math.atan(Math.tan(FOV / 2) / (1 + (ZOOM - 1) * zoom)), lines: strands(eye) });
     $('speed').textContent = Math.round(run.body.speed);
     const ring = $('ring');
     ring.hidden = zoom < 0.5;
@@ -112,8 +116,10 @@ function begin() {
     requestAnimationFrame(frame);
   }
   words();
+  await view.ready(world.programs);
+  document.body.classList.add('there');
   requestAnimationFrame((now) => { last = now; frame(now); });
-  Object.assign(globalThis, { hyper: { run, look, METRE } });
+  Object.assign(globalThis, { hyper: { run, look, world, view, METRE } });
 }
 
-try { begin(); } catch (e) { $('wrong').textContent = `It will not start: ${e.message}`; $('wrong').hidden = false; throw e; }
+begin().catch((e) => { $('wrong').textContent = `It will not start: ${e.message}`; $('wrong').hidden = false; throw e; });

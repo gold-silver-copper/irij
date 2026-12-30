@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import { Body, METRE, MINS, PRESETS, still } from '../src/body.js';
 import { Hook, REST, rope } from '../src/hook.js';
 import { Run } from '../src/run.js';
-import { screw } from '../src/screw.js';
+import { screw } from './screw.js';
 import { Mesh, SKIN, box, solid, triangle } from '../src/solid.js';
 import { along, basis, dot, length, sub, unit } from '../src/vec.js';
 
