@@ -1,9 +1,10 @@
 // The page: hands, eyes and ears round a run.
 
 import { METRE, PRESETS } from './body.js';
-import { Ground } from './ground.js';
+import { START, World, stageOf } from './feathers.js';
 import { reaches, tie } from './hook.js';
 import { Renderer } from './render.js';
+import { Rider } from './rider.js';
 import { Run } from './run.js';
 import { Sound } from './sound.js';
 import { aim, basis, sub } from './vec.js';
@@ -17,14 +18,16 @@ const kept = { preset: 'surf', sensitivity: 4, sound: true };
 try { Object.assign(kept, JSON.parse(localStorage.getItem('hyper-surf')) ?? {}); } catch { /* Nothing is kept then. */ }
 const keep = () => { try { localStorage.setItem('hyper-surf', JSON.stringify(kept)); } catch { /* As above. */ } };
 
-/** On the crest, over the whole of the drop. */
-const START = { pos: [0, 1.02 * METRE, 1.5 * METRE], yaw: 0, pitch: 0.12 };
-
 async function begin() {
-  const view = new Renderer($('view')), world = new Ground(view.gl), start = START, run = new Run(world, start);
+  const world = new World(), view = new Renderer($('view'), world), start = START, run = new Run(world, start);
+  // Until one goes in, another rides behind the menu.
+  const other = new Run(world, start), rider = new Rider(world), glance = { yaw: 0, pitch: -0.1 };
+  other.body.pos[2] = -560 * METRE;
+  other.back();
   const look = { yaw: start.yaw, pitch: start.pitch }, down = new Set();
-  let yawWas = look.yaw, thrown = false, released = false, zoom = 0, playing = false, last = 0, sound = null, bite = null;
+  let yawWas = look.yaw, thrown = false, released = false, zoom = 0, playing = false, begun = false, white = 0, kick = 0, last = 0, sound = null, flown = 0, bite = null;
   const again = () => { run.again(); Object.assign(look, { yaw: start.yaw, pitch: start.pitch }); yawWas = look.yaw; };
+  const returned = ({ yaw }) => { Object.assign(look, { yaw, pitch: -0.12 }); yawWas = yaw; white = 1; };
   const axis = (plus, minus) => down.has(plus) - down.has(minus);
 
   // Menus: words, and the world behind them.
@@ -47,6 +50,7 @@ async function begin() {
   };
   document.addEventListener('pointerlockchange', () => {
     playing = document.pointerLockElement === $('view');
+    if (playing && !begun) { begun = true; white = 1; }
     document.body.classList.toggle('playing', playing);
     $('play').textContent = 'on';
     down.clear();
@@ -65,7 +69,8 @@ async function begin() {
   addEventListener('keydown', (e) => {
     if (!playing || e.ctrlKey || e.metaKey) return;
     e.preventDefault();
-    if (e.code === 'KeyR' && !e.repeat) again();
+    if (e.code === 'KeyR' && !e.repeat) returned(run.back());
+    if (e.code === 'KeyT' && !e.repeat) again();
     down.add(e.code);
   });
   addEventListener('keyup', (e) => down.delete(e.code));
@@ -86,10 +91,7 @@ async function begin() {
     const dt = Math.min((now - last) / 1000, 0.25);
     last = now;
     view.pace(dt);
-    world.tend(run.body.pos, run.body.vel);
-    // The clock waits for the ground, if ever that is late.
-    const there = world.ready(run.body.pos, run.body.vel);
-    if (playing && there) {
+    if (playing) {
       const yaw = look.yaw, from = yawWas;
       run.play(dt, (share) => {
         const ask = {
@@ -101,14 +103,27 @@ async function begin() {
         return ask;
       }, (told) => {
         if (told.bit) { bite = { at: run.hook.claw, left: 1 }; sound?.hit(2600, 1.2, 0.03); }
+        if (told.back) returned(told.back);
+        if (run.body.surf) { if (flown > 0.6) sound?.bell(flown); flown = 0; } else flown += run.cv.tick;
         if (told.land > 120) sound?.hit(140, Math.min(2.5, told.land / 400), 0.06);
       });
       sound?.air(Math.hypot(...run.body.vel), Boolean(run.body.surf));
+      sound?.music(stageOf(-run.body.pos[2] / METRE), run.body.speed);
+    }
+    else if (!begun) {
+      other.play(dt, () => rider.hands(other.body), (told) => { if (told.back) white = 1; });
+      const [x, y, z] = other.body.vel, ease = 1 - Math.exp(-dt * 2.2);
+      glance.yaw += (Math.atan2(x, -z) - glance.yaw) * ease;
+      glance.pitch += (Math.atan2(y, Math.hypot(x, z)) * 0.5 - 0.06 - glance.pitch) * ease;
     }
     zoom += Math.sign(down.has('ShiftLeft') - zoom) * Math.min(Math.abs(down.has('ShiftLeft') - zoom), dt / 0.2);
     if (bite && (bite.left -= dt / 0.9) <= 0) bite = null;
-    const eye = run.look();
-    view.draw({ eye, ...look, ground: world, bite, fov: 2 * Math.atan(Math.tan(FOV / 2) / (1 + (ZOOM - 1) * zoom)), lines: strands(eye) });
+    const who = begun ? run : other, eye = who.look(), fast = Math.hypot(...who.body.vel);
+    // The view opens a little with the speed.
+    kick += (Math.min(1, fast / 3500) - kick) * (1 - Math.exp(-dt * 3));
+    view.draw({ eye, ...(begun ? look : glance), bite, fov: 2 * Math.atan(Math.tan(FOV / 2) * (0.92 + 0.2 * kick) / (1 + (ZOOM - 1) * zoom)), lines: begun ? strands(eye) : [], vel: who.body.vel });
+    white = Math.max(0, white - dt / 0.9);
+    $('white').style.opacity = white * white;
     $('speed').textContent = Math.round(run.body.speed);
     const ring = $('ring');
     ring.hidden = zoom < 0.5;
@@ -116,10 +131,10 @@ async function begin() {
     requestAnimationFrame(frame);
   }
   words();
-  await view.ready(world.programs);
+  await view.ready();
   document.body.classList.add('there');
   requestAnimationFrame((now) => { last = now; frame(now); });
-  Object.assign(globalThis, { hyper: { run, look, world, view, METRE } });
+  Object.assign(globalThis, { hyper: { run, other, rider, look, world, view, METRE } });
 }
 
 begin().catch((e) => { $('wrong').textContent = `It will not start: ${e.message}`; $('wrong').hidden = false; throw e; });

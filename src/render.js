@@ -1,129 +1,135 @@
-// The picture. Near, the ground's own triangles; past them the same field
-// marched a ray at a time, at a share of the window's size, each frame's rays
-// between the last one's; behind both, the sky. Metres from the eye throughout.
+// The picture. The feathers are triangles; the cathedrals, the halos and the
+// sea of cloud are marched a ray at a time at a share of the window's size,
+// each frame's rays between the last one's; then the light: what the sun puts
+// into the air between, and what of the bright runs over. Metres throughout.
 
 import { METRE } from './body.js';
-import { FIELD, PITCH } from './field.js';
-import { COVER, bind, cover, picture, program, settled, target } from './gl.js';
-import { GRAIN, VIEW } from './ground.js';
-import { HORIZON, SKY, SKY_F, ZENITH } from './sky.js';
+import { stageOf, tableShape } from './feathers.js';
+import { FIELD, PERIOD, wayX, wayY } from './field.js';
+import { COVER, bind, cover, picture, program, settled, target, upload } from './gl.js';
 import { cross, sub, unit } from './vec.js';
 
-/** How far the world is seen (m), and the nearest triangle drawn. */
-const FAR = 15000, NEAR = 0.08;
-/** Where the rays set out: a little short of where the chunks end. */
-const START = VIEW * 0.85;
-/** A distance as it is kept beside a colour. */
+/** How far the world is seen (m), the nearest thing drawn, and how many feathers ahead. */
+const FAR = 9000, NEAR = 0.1, AHEAD = 7;
+/** The cloud's top, under the way. */
+const DECK = 118;
 const DEEP = '0.0078125';
 
-// The light and the air, shared by near and far so that no join shows.
+/**
+ * The hours that go by along the way, each six colours of light: overhead,
+ * half way up, the horizon, the sun, the shade, and the feathers' own. The
+ * last number is how much of the stars is seen.
+ */
+const HOURS = [
+  [[0.045, 0.085, 0.34], [0.40, 0.20, 0.42], [1.15, 0.44, 0.17], [7.4, 3.3, 1.1], [0.17, 0.13, 0.36], [1.0, 0.42, 0.10], 0.0],
+  [[0.07, 0.04, 0.28], [0.46, 0.12, 0.44], [1.05, 0.27, 0.34], [5.6, 1.8, 1.4], [0.18, 0.09, 0.36], [1.0, 0.20, 0.42], 0.25],
+  [[0.007, 0.014, 0.065], [0.022, 0.058, 0.19], [0.07, 0.24, 0.42], [1.6, 2.5, 3.4], [0.026, 0.052, 0.15], [0.12, 0.74, 1.0], 1.0],
+  [[0.025, 0.14, 0.33], [0.15, 0.40, 0.54], [0.98, 0.70, 0.44], [6.0, 4.2, 2.3], [0.12, 0.24, 0.40], [0.20, 0.95, 0.64], 0.1],
+];
+const HOUR = PERIOD * 9;
+function hour(s) {
+  const at = Math.max(0, s) / HOUR, i = Math.floor(at), t = Math.min(1, Math.max(0, (at - i - 0.55) / 0.45)), u = t * t * (3 - 2 * t), [a, b] = [HOURS[i % 4], HOURS[(i + 1) % 4]];
+  const mix = (p, q) => p + (q - p) * u;
+  return { colours: a.slice(0, 6).flatMap((c, k) => c.map((v, n) => mix(v, b[k][n]))), stars: mix(a[6], b[6]) };
+}
+
+// The light and the air, shared by all so that no join shows.
 const AIR = `
-const vec3 SUNLIGHT = vec3(16.6, 14.1, 11.1), FILLIGHT = vec3(2.77, 3.87, 6.44), AMBIENT = vec3(0.455, 0.634, 1.053);
-const vec3 FILL = normalize(vec3(-0.25, 1.0, -0.26)), HAZE = ${HORIZON}, ZENITH = ${ZENITH}, UNDER = vec3(0.126, 0.144, 0.342);
-const float ALBEDO = 0.25;
-vec3 lit(vec3 rgb, float glow, vec3 n, float sun) {
-  vec3 sky = n.y < 0.0 ? mix(HAZE, UNDER, min(-n.y * 3.0, 1.0)) : mix(HAZE, ZENITH, pow(n.y, 0.6));
-  return rgb / 3.14159 * (SUNLIGHT * max(dot(n, SUN), 0.0) * sun + FILLIGHT * max(dot(n, FILL), 0.0))
-    + rgb * (AMBIENT + sky * 0.838) + rgb * glow * 4.6;
+uniform vec3 hours[6]; uniform float stars, deck;
+const vec3 SUN = normalize(vec3(0.30, 0.17, -1.0));
+/** The sky without its small things. */
+vec3 dome(vec3 d) {
+  float y = max(d.y, 0.0), s = max(dot(d, SUN), 0.0), to = 0.5 + 0.5 * dot(normalize(d.xz + 1e-5), normalize(SUN.xz));
+  vec3 c = mix(mix(hours[1], hours[2], 0.30 + 0.70 * to * to), hours[1], smoothstep(0.0, 0.26, y));
+  c = mix(c, hours[0], smoothstep(0.08, 0.70, y));
+  return c + hours[3] * (0.045 * pow(s, 7.0) + 0.10 * pow(s, 48.0) + 0.22 * pow(s, 420.0));
 }
-vec3 rim(vec3 n, vec3 dir, float open) {
-  float edge = pow(1.0 - clamp(dot(n, -dir), 0.0, 1.0), 3.1);
-  return (HAZE * 0.11 + SUNLIGHT * 0.045 * smoothstep(-0.15, 0.65, dot(dir, SUN))) * edge * open;
-}
-vec3 aired(vec3 c, vec3 dir, float t, float up) {
-  float x = t * 1.73205 / ${FAR}.0 * mix(1.0, 0.74, smoothstep(120.0, 1600.0, up)), deep = 0.20 * smoothstep(800.0, 3800.0, -up);
-  return mix(c, HAZE + SUNLIGHT * 0.05 * pow(max(dot(dir, SUN), 0.0), 8.0), mix(1.0 - exp(-x * x), 1.0, deep));
+vec3 haze(vec3 d) { return dome(normalize(vec3(d.x, max(d.y, 0.0) * 0.5 + 0.015, d.z))); }
+vec3 aired(vec3 c, vec3 d, float t, float y) {
+  float f = 1.0 - exp(-pow(t / 5000.0, 1.5)), low = smoothstep(deck + 70.0, deck - 45.0, y);
+  return mix(mix(c, haze(d) * 0.92, f), haze(d) * 0.55 + hours[4] * 0.55, low * (1.0 - 0.6 * f));
 }
 `;
 
-const GROUND_V = `uniform mat4 view; uniform vec3 corner; uniform float grain;
-in uvec4 at; in vec2 way; in vec4 dye;
-out vec3 v, n; out vec4 colour; out float sun;
-void main() {
-  v = corner + vec3(at.xyz) * grain;
-  n = vec3(way.x, 1.0 - abs(way.x) - abs(way.y), way.y);
-  if (n.y < 0.0) n.xz = (1.0 - abs(n.zx)) * vec2(n.x >= 0.0 ? 1.0 : -1.0, n.z >= 0.0 ? 1.0 : -1.0);
-  colour = vec4(dye.rgb * dye.rgb, dye.a);
-  sun = float(at.w >> 8u) / 255.0;
-  gl_Position = view * vec4(v, 1.0);
-}`;
-const GROUND_F = `const vec3 SUN = normalize(vec3(0.55, 0.60, 0.58));
-${AIR}
-uniform vec3 origin; uniform vec4 bite;
-in vec3 v, n; in vec4 colour; in float sun; out vec4 ink;
-float hash(vec2 p) { vec3 q = fract(p.xyx * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
-/** Noise that comes round every 'n' cells, as the origin does every 8192 m. */
-float noise(vec2 p, float n) {
-  vec2 i = floor(p), f = fract(p), u = f * f * (3.0 - 2.0 * f);
-  vec4 c = mod(vec4(i, i + 1.0), n);
-  return mix(mix(hash(c.xy), hash(c.zy), u.x), mix(hash(c.xw), hash(c.zw), u.x), u.y);
-}
-/** Mother of pearl: nested octahedra sliced through the surface, an octave gone before it could crawl. */
-vec2 nacre(vec3 p, float width) {
-  p /= 32.0; width /= 32.0;
-  vec2 ink = vec2(0.0);
-  float strength = 1.0;
-  for (int i = 0; i < 6 && width < 0.12; i++) {
-    vec3 a = abs(fract(p) - 0.5);
-    float line = abs(a.x + a.y + a.z - 0.7), show = 1.0 - smoothstep(0.025, 0.12, width);
-    ink += vec2(1.0 - smoothstep(0.0, max(width, 0.038), line), smoothstep(0.0, 0.35, line) - 0.5) * (show * strength);
-    p *= 2.0; width *= 2.0; strength *= 0.79;
-  }
-  return ink;
-}
-/** Fine lines that wander over the banks, each octave bent by the last. */
-vec2 flux(vec3 p, float f) {
-  vec3 phase = 6.2831853 * (p / 128.0);
-  vec2 ink = vec2(0.0);
-  f /= 128.0;
-  for (int i = 0; i < 6 && f < 0.08; i++) {
-    vec3 curl = sin(phase.zxy + 0.68 * sin(phase.yzx));
-    float b = abs(abs(dot(curl, vec3(0.72, 0.47, 0.31))) - 0.46), fade = 1.0 - smoothstep(0.01, 0.08, f);
-    ink += vec2(1.0 - smoothstep(0.0, 0.17 + f, b), (1.0 - smoothstep(0.0, 0.036 + f, abs(b - 0.08))) * 0.036 / (0.036 + f)) * fade;
-    phase = 4.0 * phase.yzx + 1.7 * curl; f *= 4.0;
-  }
-  return ink;
-}
-/** A colour's opposite, as bright, leaned toward the sky's. */
-vec3 accent(vec3 c) {
-  float top = max(max(c.r, c.g), c.b), low = min(min(c.r, c.g), c.b);
-  vec3 o = vec3(top + low) - c;
-  return mix(o / max(max(max(o.r, o.g), o.b), 1e-3), HAZE / 0.139, 0.35) * (0.3 + 0.7 * top);
+const NEAR_V = `uniform mat4 view; uniform vec3 base;
+in vec3 at, way; in vec4 where_;
+out vec3 v, n; centroid out vec4 on;
+void main() { v = base + at; n = way; on = where_; gl_Position = view * vec4(v, 1.0); }`;
+const NEAR_F = `${AIR}
+uniform vec3 eye; uniform vec4 bite; uniform float time;
+in vec3 v, n; centroid in vec4 on; out vec4 ink;
+/** A line every 'gap' along 'x', as wide as 'wide', fading as it grows too fine to be drawn. */
+float line(float x, float gap, float wide) {
+  float f = max(fwidth(x), 1e-5), to = abs(fract(x / gap + 0.5) - 0.5) * gap;
+  return (1.0 - smoothstep(wide * 0.5 - f * 0.5, wide * 0.5 + f, to)) * min(1.0, wide / f) * (1.0 - smoothstep(gap * 0.25, gap * 0.6, f));
 }
 void main() {
-  vec3 across = cross(dFdx(v), dFdy(v));
-  float t = length(v), footprint = max(length(dFdx(v)), length(dFdy(v))), rise;
-  vec3 dir = v / t, m = normalize(n), face = across / max(length(across), 1e-20), p = v + origin;
-  if (dot(m, dir) > 0.0) m = -m;
-  if (dot(face, dir) > 0.0) face = -face;
-  rise = max(fwidth(p.y), 1e-4);
-  vec3 rgb = colour.rgb * ALBEDO;
-  float edgewise = 1.0 - clamp(-dot(dir, m), 0.0, 1.0), clear = 1.0 - smoothstep(160.0, 1300.0, t);
-  rgb *= 0.84 + 0.32 * noise(p.xz / 64.0 + p.y / 256.0, 128.0);
-  rgb *= 1.0 + (0.16 * noise(p.xz / 8.0 + p.y / 16.0, 1024.0) - 0.08) * clear;
-  vec2 pearl = footprint < 4.0 ? nacre(p, footprint) : vec2(0.0), vein = flux(p, footprint);
-  rgb *= (1.0 + 0.21 * pearl.y - 0.23 * pearl.x) * (1.0 - 0.2 * max(-m.y, 0.0));
-  vec3 c = lit(rgb, colour.a, m, sun);
-  c = c * (1.0 - 0.27 * clamp(vein.x, 0.0, 1.0)) + (rgb + vec3(0.017, 0.06, 0.088)) * (0.18 + 0.7 * edgewise) * vein.y;
-  // What can be ridden: a level line every four metres on a face too steep to
-  // stand on, judged by the triangle that is ridden.
-  float ride = smoothstep(0.30, 0.36, face.y) * (1.0 - smoothstep(0.66, 0.70, face.y));
-  float line = 1.0 - smoothstep(0.0, rise * 1.5, abs(fract(p.y / 4.0) - 0.5) * 4.0);
-  c += accent(colour.rgb) * (ride * line * smoothstep(8.0, 20.0, 4.0 / rise) * 0.25 + pearl.x * (0.036 + 0.08 * edgewise * edgewise));
-  // The claw's bite rings out over the faces round it.
+  float t = length(v), across = max(on.x, 0.0), s = on.y, edge = max(on.z, 0.0);
+  vec3 d = v / t, m = normalize(n);
+  if (dot(m, d) > 0.0) m = -m;
+  float face = clamp(-dot(m, d), 0.0, 1.0), fresnel = 0.04 + 0.96 * pow(1.0 - face, 5.0);
+  // Barbs that sweep back from the ridge, silk between them.
+  float barb = s + across * 0.9, fine = line(barb, 2.0, 0.10) + 0.5 * line(barb, 0.5, 0.03), main_ = line(barb, 10.0, 0.30);
+  float silk = 0.5 + 0.5 * sin(barb * 3.14159);
+  vec3 film = 0.5 + 0.5 * cos(6.2831853 * (vec3(0.0, 0.33, 0.62) + face * 0.9 + across * 0.018));
+  vec3 body = mix(hours[5] * 0.10 + hours[4] * 0.16, film * hours[5] * 0.32, 0.45) * (0.72 + 0.28 * silk * (1.0 - smoothstep(0.5, 2.0, fwidth(barb))));
+  float sun = max(dot(m, SUN), 0.0);
+  vec3 c = body * (hours[3] * sun * 0.62 + mix(hours[4], hours[0] + hours[1] * 0.6, 0.5 + 0.5 * m.y) * 1.1);
+  vec3 r = reflect(d, m);
+  c += dome(normalize(vec3(r.x, abs(r.y) + 0.02, r.z))) * fresnel * 0.62;
+  // The sheen runs across the barbs, as it does on silk.
+  vec3 h = normalize(SUN - d);
+  c += hours[3] * (0.10 * pow(max(dot(m, h), 0.0), 60.0) + 0.02 * pow(max(dot(m, h), 0.0), 8.0));
+  vec3 glow = hours[5] * 1.25;
+  float quill = 1.0 - smoothstep(0.10, 0.10 + max(0.25, fwidth(across)), across), rim = exp(-edge * 1.7) * 0.8 + (1.0 - smoothstep(0.18, 0.18 + max(0.15, fwidth(edge)), edge)) * 1.4;
+  c += glow * (fine * 0.10 + main_ * 0.55 + quill * 1.3 + rim) * (on.w > 0.5 ? 0.35 : 1.0);
   if (bite.w > 0.0) {
-    float r = distance(v, bite.xyz), front = 28.0 * (1.0 - bite.w), width = 0.14 + 0.012 * front, wide = max(width, footprint);
-    float ring = (1.0 - smoothstep(0.0, wide, min(abs(r - front), abs(r - 0.72 * front) * 2.0))) * width / wide;
-    c += vec3(1.35, 0.90, 0.38) * bite.w * (ring + 0.32 * exp(-r * 0.45));
+    float q = distance(v, bite.xyz), front = 26.0 * (1.0 - bite.w), wide = 0.16 + 0.012 * front;
+    c += glow * 2.0 * bite.w * (1.0 - smoothstep(0.0, wide, abs(q - front)));
   }
-  c += rim(m, dir, 1.0);
-  ink = vec4(aired(c, dir, t, v.y), 1.0);
+  ink = vec4(min(aired(c, d, t, v.y + eye.y), 12.0), 1.0);
 }`;
 
 const FAR_F = `${FIELD}${AIR}
-uniform sampler2D depth;
-uniform ivec3 home; uniform vec3 eye, right, up, ahead; uniform vec2 size, jitter; uniform float start, pixel;
+uniform sampler2D depth, grain;
+uniform vec3 eye, right, up, ahead; uniform vec2 size, jitter; uniform float pixel, time, dice;
 out vec4 ink;
+const vec3 TETRA[4] = vec3[4](vec3(1.0, -1.0, -1.0), vec3(-1.0, -1.0, 1.0), vec3(-1.0, 1.0, -1.0), vec3(1.0));
+float hash(vec2 p) { vec3 q = fract(p.xyx * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+float cloudy(vec2 p, float lod) {
+  return textureLod(grain, p / 5200.0 + vec2(time * 0.0006, 0.0), max(lod - 1.5, 0.0)).r * 0.56 + textureLod(grain, p.yx / 1500.0 + 0.37, lod).r * 0.29 + textureLod(grain, p / 410.0 + vec2(0.0, time * 0.004), lod + 1.5).r * 0.15;
+}
+/** How high the cloud stands over a place. */
+float heap(vec2 p, float lod) { float n = cloudy(p, lod); return deck - 95.0 + 210.0 * smoothstep(0.30, 0.72, n) - 26.0 * (1.0 - n); }
+vec3 sky(vec3 d) {
+  vec3 c = dome(d);
+  float y = max(d.y, 0.0);
+  if (y > 0.0) {
+    // High thin cloud, lit from under.
+    vec2 q = d.xz / (y + 0.10);
+    float a = textureLod(grain, q * vec2(0.035, 0.10) + 0.2, 0.0).r, b = textureLod(grain, q * vec2(0.11, 0.35) + a * 0.12, 0.0).r;
+    float wisp = smoothstep(0.50, 0.86, a * 0.62 + b * 0.42) * smoothstep(0.02, 0.20, y) * (1.0 - smoothstep(0.55, 0.95, y));
+    c = mix(c, hours[2] * 0.95 + hours[3] * 0.05 * pow(max(dot(d, SUN), 0.0), 4.0), wisp * 0.62);
+    // A great pale world, low on the left.
+    vec3 w = normalize(vec3(-0.40, 0.37, -1.0));
+    float k = dot(d, w), R = 0.135, off = sqrt(max(0.0, 1.0 - k * k));
+    if (k > 0.0 && off < R * 2.1) {
+      vec3 e = normalize(d - w * k), n = normalize(e * (off / R) - w * sqrt(max(0.0, 1.0 - off * off / (R * R))));
+      float in_ = 1.0 - smoothstep(R - 0.0025, R, off), day = smoothstep(-0.15, 0.75, dot(n, normalize(vec3(0.85, 0.12, 0.35))));
+      vec2 g = vec2(n.y * 1.3 + n.x * 0.25, n.x * 0.22);
+      float band = textureLod(grain, g * vec2(0.55, 0.12) + 0.1, 0.0).r;
+      c += (hours[2] * 0.55 + hours[1] * 0.25) * day * (0.55 + 0.75 * band) * in_ * smoothstep(0.02, 0.35, d.y);
+      // Its ring.
+      float u = dot(d - w * k, normalize(vec3(0.94, 0.30, 0.0))), v = dot(d - w * k, normalize(vec3(-0.30, 0.94, 0.0))) * 4.6, r = length(vec2(u, v)) / R;
+      float ring = smoothstep(1.25, 1.30, r) * (1.0 - smoothstep(1.80, 1.86, r)) * (0.45 + 0.55 * step(0.06, abs(r - 1.58))) * (0.7 + 0.3 * sin(r * 90.0));
+      c += (hours[2] + hours[1]) * 0.22 * ring * (v < 0.0 ? 1.0 : 1.0 - in_);
+    }
+    vec3 a3 = abs(d); vec2 uv = (a3.x > a3.y && a3.x > a3.z ? d.yz / d.x : a3.y > a3.z ? d.xz / d.y : d.xy / d.z) * 190.0;
+    vec2 cell = floor(uv); float r = hash(cell + 7.0);
+    if (r > 0.975) c += stars * vec3(0.9, 0.95, 1.1) * (r - 0.972) * 60.0 * smoothstep(0.42, 0.0, length(fract(uv) - 0.5)) * smoothstep(0.03, 0.3, y);
+  }
+  return c;
+}
 void main() {
   ivec2 top = textureSize(depth, 0) - 1;
   bool hidden = true;
@@ -131,34 +137,64 @@ void main() {
   ink = vec4(0.0);
   if (hidden) return;
   vec2 at = (gl_FragCoord.xy + jitter) / size * 2.0 - 1.0;
-  vec3 dir = normalize(ahead + right * at.x + up * at.y), p = eye, n = vec3(0.0);
-  float t = start, cell = 8.0, e = 1.0;
-  vec2 taps = vec2(0.0);
-  Skin met;
-  int phase = 0;
-  // One loop, that the field stand here once: the ray, then the slope's four taps and two for how open it is.
-  for (int i = 0; i < 150; i++) {
-    vec3 q = phase == 0 ? eye + dir * t : phase <= 4 ? p + TETRA[phase - 1] * e : p + n * cell * 0.6 * float(phase - 4);
-    if (phase == 0) cell = mix(8.0, max(8.0, t * pixel * 2.5), smoothstep(${VIEW}.0, ${VIEW + 600}.0, t));
-    Skin s = world(home, q);
-    if (phase == 0) {
-      if (s.d < cell * 0.06) { met = s; p = q; e = cell * 0.18; phase = 1; continue; }
-      t += min(s.d, 1600.0);
-      if (t >= ${FAR}.0 || i > 143) break;
-    } else if (phase <= 4) {
-      n += TETRA[phase - 1] * s.d;
-      if (phase == 4) { n = dot(n, n) > 0.0 ? normalize(n) : -dir; if (dot(n, dir) > 0.0) n = -n; }
-      phase++;
-    } else { taps[phase - 5] = s.d; if (++phase > 6) break; }
+  vec3 d = normalize(ahead + right * at.x + up * at.y), c;
+  float t = 0.5, reach = ${FAR}.0, high = deck + 90.0, low = deck - 90.0;
+  // No further down than the cloud lets through.
+  if (d.y < 0.0) reach = min(reach, max((low - eye.y) / d.y, 0.0) + 1.0);
+  vec2 q = vec2(0.0);
+  bool hit = false;
+  for (int i = 0; i < 130 && t < reach; i++) {
+    q = stone(eye + d * t);
+    if (q.x < t * pixel * 0.6) { hit = true; break; }
+    t += q.x;
   }
-  // Sky: a sample of nothing, which is not the same as no sample.
-  if (phase == 0) { ink.a = -${FAR}.0 * ${DEEP}; return; }
-  float open = openness(met.d, taps, cell);
-  vec3 rgb = paint(met.tone, open) * ALBEDO, c = lit(rgb, clamp(met.glow, 0.0, 1.0), n, smoothstep(0.25, 0.40, open)) + rim(n, dir, open);
-  ink = vec4(aired(c, dir, t, p.y - eye.y), t * ${DEEP});
+  if (hit) {
+    vec3 p = eye + d * t, n = vec3(0.0);
+    float e = max(t * pixel, 0.02);
+    for (int i = 0; i < 4; i++) n += TETRA[i] * stone(p + TETRA[i] * e).x;
+    n = normalize(n);
+    if (dot(n, d) > 0.0) n = -n;
+    float open = clamp(0.35 + 0.65 * (stone(p + n * 5.0).x / 5.0 * 0.5 + stone(p + n * 20.0).x / 20.0 * 0.5), 0.0, 1.0), sun = max(dot(n, SUN), 0.0);
+    if (sun > 0.0) { float u = 2.0 + e; for (int i = 0; i < 26 && u < 900.0 && sun > 0.0; i++) { float f = stone(p + n * e * 2.0 + SUN * u).x; sun = min(sun, max(0.0, 14.0 * f / u)); u += max(f, 2.5); } }
+    // Courses of masonry, finer the finer the part.
+    float fine = 1.0 - smoothstep(0.4, 2.2, t * pixel * 2.0), course = smoothstep(0.86, 0.97, fract(p.y / 7.0)) + 0.6 * smoothstep(0.80, 0.95, fract(p.y / 35.0));
+    vec3 stone_ = mix(vec3(0.62, 0.55, 0.50), vec3(0.78, 0.70, 0.62), q.y / 6.0) * (0.86 + 0.28 * textureLod(grain, (p.xz + p.y) / 160.0, 0.0).r) * (1.0 - 0.28 * course * fine);
+    c = stone_ * (hours[3] * sun * 0.42 + mix(hours[4], hours[1], 0.5 + 0.5 * n.y) * open * 0.95 + hours[2] * 0.20 * open * max(0.0, 0.4 - n.y * 0.6));
+    // Where the way was cut through, the stone still glows; so do the halos, and a window here and there.
+    if (q.y == 7.0) { float lines = smoothstep(0.90, 0.97, fract(-p.z / 20.0)); c += hours[5] * (0.05 + 0.65 * lines); }
+    if (q.y == 8.0) c = c * 0.7 + hours[5] * (0.35 + 1.1 * pow(1.0 - abs(dot(n, d)), 2.0));
+    if (q.y < 7.0 && abs(n.y) < 0.3) {
+      vec2 w = vec2(abs(n.x) > abs(n.z) ? p.z : p.x, p.y) / vec2(5.0, 9.0), g = floor(w), f = abs(fract(w) - 0.5);
+      if (hash(g + q.y * 17.0) > 0.93) c += hours[5].rgb * vec3(1.0, 0.8, 0.6) * (1.0 - smoothstep(0.14, 0.24, f.x)) * (1.0 - smoothstep(0.22, 0.34, f.y)) * (1.0 - smoothstep(0.8, 4.0, t * pixel * 2.0)) * 1.6;
+    }
+    c += hours[3] * 0.05 * pow(1.0 - abs(dot(n, d)), 4.0) * max(dot(d, SUN), 0.0);
+    c = aired(c, d, t, p.y);
+  } else { t = ${FAR}.0; c = sky(d); }
+  // The sea of cloud: through its depth in a few strides, each begun at another place.
+  float from = d.y < 0.0 ? max((high - eye.y) / d.y, 0.0) : eye.y > high ? 1e9 : 0.0, to = d.y < 0.0 ? (low - eye.y) / d.y : (high - eye.y) / max(d.y, 1e-4);
+  to = min(min(to, t), ${FAR}.0);
+  if (from < to) {
+    const int STRIDES = 18;
+    float left = 1.0, step_ = (to - from) / float(STRIDES), begin = fract(hash(gl_FragCoord.xy) + dice), seen = 0.0, weight = 0.0;
+    vec3 sum = vec3(0.0);
+    for (int i = 0; i < STRIDES && left > 0.02; i++) {
+      float u = from + (float(i) + begin) * step_, lod = log2(max(1.0, u * pixel * 0.35));
+      vec3 p = eye + d * u;
+      float top_ = heap(p.xz, lod), in_ = top_ - p.y;
+      if (in_ <= 0.0) continue;
+      float thick = 1.0 - exp(-min(in_, 60.0) * step_ * 0.0011), light = clamp(0.55 + (top_ - heap(p.xz + SUN.xz * 90.0, lod)) / 70.0, 0.0, 1.0) * exp(-in_ * 0.012);
+      vec3 col = mix(hours[4] * 0.80 + hours[1] * 0.22, hours[2] * 0.72 + hours[3] * 0.085, light) + hours[3] * 0.035 * pow(max(dot(d, SUN), 0.0), 6.0);
+      float f = 1.0 - exp(-pow(u / 5200.0, 1.5));
+      sum += mix(col, haze(d) * 0.92, f) * thick * left; seen += u * thick * left; weight += thick * left;
+      left *= 1.0 - thick;
+    }
+    c = c * left + sum;
+    if (weight > 0.5) t = min(t, seen / weight);
+  }
+  ink = vec4(c, max(t, 1.0) * ${DEEP});
 }`;
 
-// This frame's rays joined to the last ones', wherever the same surface was seen.
+// This frame's rays joined to the last ones', wherever the same thing was seen.
 const JOIN_F = `uniform sampler2D low, was, wasDeep;
 uniform vec2 size, grid, jitter; uniform vec3 right, up, ahead, wasRight, wasUp, wasAhead, moved; uniform vec2 wasLens; uniform bool held;
 layout(location = 0) out vec4 ink; layout(location = 1) out float deep;
@@ -172,11 +208,11 @@ void main() {
     if (any(lessThan(q, ivec2(0))) || any(greaterThan(q, top))) continue;
     vec4 c = texelFetch(low, q, 0);
     if (c.a == 0.0) continue;
-    vec4 s = c.a > 0.0 ? vec4(c.rgb, 1.0) : vec4(0.0);
+    vec4 s = vec4(c.rgb, 1.0);
     vec2 d = vec2(q) + 0.5 - at;
     float d2 = dot(d, d), w = exp(-2.5 * d2), f = exp(-0.5 * dot(d / radius, d / radius));
     soft += s * w; weight += w; sharp += s * f; sure += f; m1 += s; m2 += s * s; n++;
-    if (d2 < nearest) { nearest = d2; depth = abs(c.a); }
+    if (d2 < nearest) { nearest = d2; depth = c.a; }
   }
   ink = vec4(0.0); deep = 0.0;
   if (n == 0.0) return;
@@ -188,70 +224,110 @@ void main() {
   if (z <= 0.025) return;
   vec2 from = 0.5 + 0.5 * vec2(dot(v, wasRight), dot(v, wasUp)) / (z * wasLens);
   if (any(lessThan(from, vec2(0.0))) || any(greaterThanEqual(from, vec2(1.0)))) return;
-  float old = texelFetch(wasDeep, ivec2(from * size), 0).r, gone = length((from - uv) * size), want = length(v) * ${DEEP};
-  if (old <= 0.0 || (gone >= 0.5 && abs(old - want) >= 0.05 * want + ${DEEP})) return;
-  vec4 kept = textureLod(was, from, 0.0);
-  if (gone >= 0.5) { vec4 mean = m1 / n, sd = sqrt(max(m2 / n - mean * mean, 0.0)); kept = clamp(kept, mean - sd * 2.0, mean + sd * 2.0); }
-  ink = mix(kept, sure > 0.02 ? sharp / max(sure, 1e-5) : ink, clamp(0.38 * sure, gone >= 0.5 ? 0.08 : 0.03, 0.5));
+  float old = texelFetch(wasDeep, ivec2(from * size), 0).r, gone = length((from - uv) * size);
+  if (old <= 0.0) return;
+  vec4 kept = textureLod(was, from, 0.0), mean = m1 / n, sd = sqrt(max(m2 / n - mean * mean, 0.0));
+  kept = clamp(kept, mean - sd * 1.8, mean + sd * 1.8);
+  ink = mix(kept, sure > 0.02 ? sharp / max(sure, 1e-5) : ink, clamp(0.30 * sure, gone >= 0.5 ? 0.07 : 0.03, 0.5));
 }`;
 
-// Everything in its place, and the camera's finish.
-const FINISH_F = `const vec3 SUN = normalize(vec3(0.55, 0.60, 0.58));
-uniform sampler2D near, far, sky; uniform vec2 size; uniform vec3 right, up, ahead; out vec4 ink;
+// Near over far, and the sun itself; beside the colour, how much of the bright sky is there.
+const WHOLE = `uniform sampler2D near, far, deep; uniform vec3 right, up, ahead;
+vec4 whole(vec2 uv, vec3 d) {
+  vec4 f = textureLod(far, uv, 0.0), n = textureLod(near, uv, 0.0);
+  float open = step(${FAR - 100}.0 * ${DEEP}, textureLod(deep, uv, 0.0).r) * (1.0 - clamp(n.a, 0.0, 1.0)), s = dot(d, SUN);
+  vec3 c = f.rgb + open * hours[3] * 2.4 * smoothstep(0.99962, 0.99978, s);
+  return vec4(c * (1.0 - clamp(n.a, 0.0, 1.0)) + n.rgb, open * smoothstep(0.72, 0.995, s));
+}
+vec3 look(vec2 uv) { return normalize(ahead + right * (uv.x * 2.0 - 1.0) + up * (uv.y * 2.0 - 1.0)); }
+`;
+const GATHER_F = `${AIR}${WHOLE} uniform vec2 size; out vec4 ink;
+void main() { vec2 uv = gl_FragCoord.xy / size; ink = min(whole(uv, look(uv)), vec4(24.0)); }`;
+const FINISH_F = `${AIR}${WHOLE}
+uniform sampler2D soft; uniform vec2 size; uniform vec3 sunAt; out vec4 ink;
 vec3 aces(vec3 x) { return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0); }
+/** A blurred picture without the squares of its small sizes. */
+vec4 blurred(vec2 uv, float lod) {
+  vec2 s = vec2(textureSize(soft, int(lod))), p = uv * s - 0.5, f = fract(p), w0 = f * f * (3.0 - 2.0 * f);
+  return textureLod(soft, (floor(p) + w0 + 0.5) / s, lod);
+}
 void main() {
-  vec2 uv = gl_FragCoord.xy / size, c = uv - 0.5;
-  vec3 d = normalize(ahead + right * c.x * 2.0 + up * c.y * 2.0);
-  vec3 hdr = textureLod(sky, vec2(atan(d.x, d.z) / 6.2831853 + 0.5, asin(clamp(d.y, -1.0, 1.0)) / 3.1415927 + 0.5), 0.0).rgb;
-  float s = max(dot(d, SUN), 0.0);
-  hdr += vec3(1.0, 0.72, 0.45) * (0.10 * pow(s, 24.0) + 2.2 * smoothstep(0.9994, 0.9998, s));
-  vec4 f = texture(far, uv), n = texelFetch(near, ivec2(gl_FragCoord.xy), 0);
-  hdr = hdr * (1.0 - clamp(f.a, 0.0, 1.0)) + f.rgb;
-  hdr = hdr * (1.0 - clamp(n.a, 0.0, 1.0)) + n.rgb;
-  vec3 col = aces(hdr);
-  float r2 = dot(c, c) * 2.0;
-  col = pow(col * (1.0 - 0.22 * r2 * r2), vec3(1.0 / 2.2));
+  vec2 uv = gl_FragCoord.xy / size;
   float a = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453), b = fract(sin(dot(gl_FragCoord.xy, vec2(39.3467, 11.135))) * 24634.6345);
+  vec3 hdr = whole(uv, look(uv)).rgb;
+  vec3 over = blurred(uv, 2.0).rgb * 0.30 + blurred(uv, 3.0).rgb * 0.26 + blurred(uv, 4.0).rgb * 0.22 + blurred(uv, 5.0).rgb * 0.22;
+  hdr = mix(hdr, over, 0.07) + max(over - 1.0, 0.0) * 0.10;
+  // Shafts: how much of the way to the sun, across the picture, is open sky.
+  if (sunAt.z > 0.0) {
+    vec2 to = (sunAt.xy - uv) / 28.0, p = uv + to * a;
+    float light = 0.0, w = 1.0, all = 0.0;
+    for (int i = 0; i < 28; i++) { light += textureLod(soft, clamp(p, 0.001, 0.999), 2.0).a * w; all += w; w *= 0.965; p += to; }
+    hdr += hours[3] * 0.055 * light / all * sunAt.z * exp(-1.1 * length((sunAt.xy - uv) * vec2(size.x / size.y, 1.0)));
+  }
+  vec2 c = uv - 0.5;
+  float r2 = dot(c, c) * 2.0;
+  vec3 col = aces(hdr * 0.70 * (1.0 - 0.34 * r2 * r2));
+  // A little more colour, and deeper shade.
+  col = clamp(mix(vec3(dot(col, vec3(0.2126, 0.7152, 0.0722))), col, 1.18), 0.0, 1.0);
+  col = pow(mix(col, col * col * (3.0 - 2.0 * col), 0.28), vec3(1.0 / 2.2));
   ink = vec4(col + (a + b - 1.0) / 255.0, 1.0);
 }`;
-const LINE_V = 'uniform mat4 view; in vec3 at; void main() { gl_Position = view * vec4(at, 1.0); }';
-const LINE_F = 'uniform vec3 colour; out vec4 ink; void main() { ink = vec4(colour, 1.0); }';
+const LINE_V = 'uniform mat4 view; in vec3 at; in vec4 dye; out vec4 c; void main() { c = dye; gl_Position = view * vec4(at, 1.0); }';
+const LINE_F = 'in vec4 c; out vec4 ink; void main() { ink = c; }';
+/** Noise that comes round, for the cloud: five octaves of it. */
+const GRAIN_F = `out vec4 ink;
+float hash(vec2 p) { vec3 q = fract(p.xyx * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+float noise(vec2 p, float n) { vec2 i = floor(p), f = fract(p), u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0); vec4 c = mod(vec4(i, i + 1.0), n); return mix(mix(hash(c.xy), hash(c.zy), u.x), mix(hash(c.xw), hash(c.zw), u.x), u.y); }
+void main() {
+  vec2 p = gl_FragCoord.xy / 1024.0;
+  float sum = 0.0, w = 0.5, n = 5.0;
+  for (int i = 0; i < 7; i++) { float x = noise(p * n + float(i) * 13.0, n); sum += w * (i < 1 ? x : 1.0 - abs(2.0 * x - 1.0)); w *= 0.52; n *= 2.0; }
+  ink = vec4(clamp(sum * 1.12 - 0.08, 0.0, 1.0));
+}`;
 
 const halton = (i, b) => { let f = 1, r = 0; for (; i; i = Math.floor(i / b)) { f /= b; r += f * (i % b); } return r; };
 const JITTERS = Array.from({ length: 16 }, (_, i) => [halton(i + 1, 2) - 0.5, halton(i + 1, 3) - 0.5]);
+const SUN = unit([0.30, 0.17, -1]);
+/** Motes in the air: enough of them that speed is seen. */
+const MOTES = Array.from({ length: 420 }, (_, i) => [2, 3, 5].map((b) => halton(i + 1, b))), ROOM = 90;
 
 export class Renderer {
-  constructor(canvas) {
+  constructor(canvas, world) {
     const gl = canvas.getContext('webgl2', { antialias: false, depth: false, alpha: false, powerPreference: 'high-performance' });
     if (!gl) throw new Error('This browser has no WebGL2.');
     if (!gl.getExtension('EXT_color_buffer_float') && !gl.getExtension('EXT_color_buffer_half_float')) throw new Error('This graphics card cannot draw in half floats.');
-    Object.assign(this, { canvas, gl, frame: 0, was: null, share: 0.5, slow: 0, quick: 0, sizes: '' });
-    this.near = program(gl, GROUND_V, GROUND_F, ['at', 'way', 'dye']);
+    Object.assign(this, { canvas, gl, world, frame: 0, was: null, share: 0.6, slow: 0, quick: 0, sizes: '', time: 0 });
+    this.near = program(gl, NEAR_V, NEAR_F, ['at', 'way', 'where_']);
     this.far = program(gl, COVER, FAR_F);
     this.join = program(gl, COVER, JOIN_F);
+    this.gather = program(gl, COVER, GATHER_F);
     this.finish = program(gl, COVER, FINISH_F);
-    this.line = program(gl, LINE_V, LINE_F, ['at']);
-    this.dome = program(gl, COVER, SKY_F);
+    this.line = program(gl, LINE_V, LINE_F, ['at', 'dye']);
+    this.cloth = program(gl, COVER, GRAIN_F);
     this.strand = { vao: gl.createVertexArray(), b: gl.createBuffer() };
     gl.bindVertexArray(this.strand.vao);
     gl.bindBuffer(gl.ARRAY_BUFFER, this.strand.b);
-    gl.bufferData(gl.ARRAY_BUFFER, 4 * 3 * 2 * 64, gl.DYNAMIC_DRAW);
-    gl.enableVertexAttribArray(0);
-    gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
+    for (const i of [0, 1]) gl.enableVertexAttribArray(i);
+    gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 28, 0);
+    gl.vertexAttribPointer(1, 4, gl.FLOAT, false, 28, 12);
     gl.bindVertexArray(null);
+    this.meshes = new Map([['table', upload(gl, tableShape())]]);
   }
 
-  /** Waits for every program, these and the ground's, and paints the sky. */
-  async ready(programs) {
+  /** Waits for every program and makes the cloud's noise. */
+  async ready() {
     const { gl } = this;
-    await settled(gl, [this.near, this.far, this.join, this.finish, this.line, this.dome, ...programs]);
-    this.sky = picture(gl, gl.RGBA16F, ...SKY, gl.LINEAR);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
-    const f = target(gl, [this.sky]);
-    gl.viewport(0, 0, ...SKY);
-    gl.useProgram(this.dome.p);
+    await settled(gl, [this.near, this.far, this.join, this.gather, this.finish, this.line, this.cloth]);
+    this.grain = picture(gl, gl.R8, 1024, 1024, gl.LINEAR);
+    for (const k of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, k, gl.REPEAT);
+    const f = target(gl, [this.grain]);
+    gl.viewport(0, 0, 1024, 1024);
+    gl.useProgram(this.cloth.p);
     cover(gl);
     gl.deleteFramebuffer(f);
+    gl.bindTexture(gl.TEXTURE_2D, this.grain);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+    gl.generateMipmap(gl.TEXTURE_2D);
   }
 
   fit(w, h) {
@@ -260,41 +336,66 @@ export class Renderer {
     this.sizes = `${w} ${h}`;
     Object.assign(this.canvas, { width: w, height: h });
     const t = this.t;
-    if (t) { for (const x of [t.colour, t.depth, t.low, ...t.kept.flatMap((k) => [k.colour, k.deep])]) gl.deleteTexture(x); for (const x of [t.many, t.one, t.rays, ...t.kept.map((k) => k.f)]) gl.deleteFramebuffer(x); for (const x of t.buffers) gl.deleteRenderbuffer(x); }
+    if (t) { for (const x of [t.colour, t.depth, t.low, t.soft, ...t.kept.flatMap((k) => [k.colour, k.deep])]) gl.deleteTexture(x); for (const x of [t.many, t.one, t.rays, t.half, ...t.kept.map((k) => k.f)]) gl.deleteFramebuffer(x); for (const x of t.buffers) gl.deleteRenderbuffer(x); }
     const many = gl.createFramebuffer(), buffers = [[gl.COLOR_ATTACHMENT0, gl.RGBA16F], [gl.DEPTH_ATTACHMENT, gl.DEPTH_COMPONENT24]].map(([where, kind]) => {
       const b = gl.createRenderbuffer();
       gl.bindFramebuffer(gl.FRAMEBUFFER, many);
       gl.bindRenderbuffer(gl.RENDERBUFFER, b);
-      gl.renderbufferStorageMultisample(gl.RENDERBUFFER, Math.min(4, ...[gl.getInternalformatParameter(gl.RENDERBUFFER, kind, gl.SAMPLES)[0] ?? 0]), kind, w, h);
+      gl.renderbufferStorageMultisample(gl.RENDERBUFFER, Math.min(4, gl.getInternalformatParameter(gl.RENDERBUFFER, kind, gl.SAMPLES)[0] ?? 0), kind, w, h);
       gl.framebufferRenderbuffer(gl.FRAMEBUFFER, where, gl.RENDERBUFFER, b);
       return b;
     });
-    const colour = picture(gl, gl.RGBA16F, w, h), depth = picture(gl, gl.DEPTH_COMPONENT24, w, h), low = picture(gl, gl.RGBA16F, w, h);
+    const colour = picture(gl, gl.RGBA16F, w, h, gl.LINEAR), depth = picture(gl, gl.DEPTH_COMPONENT24, w, h), low = picture(gl, gl.RGBA16F, w, h);
     const kept = [0, 1].map(() => { const c = picture(gl, gl.RGBA16F, w, h, gl.LINEAR), d = picture(gl, gl.R16F, w, h); return { colour: c, deep: d, f: target(gl, [c, d]) }; });
-    this.t = { many, buffers, colour, depth, one: target(gl, [colour], depth), low, rays: target(gl, [low]), kept };
+    const halved = [w, h].map((v) => Math.max(1, v >> 1)), soft = picture(gl, gl.RGBA16F, ...halved, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+    gl.generateMipmap(gl.TEXTURE_2D);
+    this.t = { many, buffers, colour, depth, one: target(gl, [colour], depth), low, rays: target(gl, [low]), kept, soft, half: target(gl, [soft]), halved };
     this.was = null;
   }
 
   /** Fewer rays when frames come late; more, a little at a time, when they long have not. */
   pace(dt) {
+    this.time += dt;
     if (dt > 0.2) return;
     this.slow = this.slow * 0.9 + (dt > 0.0215 ? 0.1 : 0);
     this.quick = dt < 0.0185 ? this.quick + dt : 0;
-    if (this.slow > 0.6 && this.share > 0.2) { this.share = Math.max(0.2, this.share * 0.85); this.slow = 0; this.quick = -8; }
-    if (this.quick > 4 && this.share < 0.6) { this.share = Math.min(0.6, this.share * 1.08); this.quick = 0; }
+    if (this.slow > 0.6 && this.share > 0.25) { this.share = Math.max(0.25, this.share * 0.85); this.slow = 0; this.quick = -8; }
+    if (this.quick > 4 && this.share < 0.8) { this.share = Math.min(0.8, this.share * 1.08); this.quick = 0; }
   }
 
-  /** `eye` in units; `lines` are strips of points from it, in units too, each with a width and a colour. */
-  draw({ eye: units, yaw, pitch, fov, lines, ground, bite }) {
+  /** The feathers that can be seen from a stage, made as they come and let go as they pass. */
+  feathers(k) {
+    const { gl, meshes } = this, seen = new Set(['table']);
+    for (let n = Math.max(0, k - 1); n <= k + AHEAD; n++) this.world.stage(n).forEach((f, j) => {
+      const key = `${n} ${j}`;
+      seen.add(key);
+      if (!meshes.has(key)) meshes.set(key, upload(gl, f.shape()));
+    });
+    for (const [key, m] of meshes) if (!seen.has(key)) { gl.deleteVertexArray(m.vao); gl.deleteBuffer(m.b); meshes.delete(key); }
+    return meshes.values();
+  }
+
+  /** `eye` in units; `lines` are strips of points from it, in units too, each with a width and a colour; `vel` is the body's. */
+  draw({ eye: units, yaw, pitch, fov, lines, bite, vel }) {
     const { gl, canvas } = this, k = Math.min(devicePixelRatio || 1, 1.5);
     const w = Math.round(canvas.clientWidth * k), h = Math.round(canvas.clientHeight * k);
     if (!w || !h) return;
     this.fit(w, h);
-    const { t } = this, eye = units.map((v) => v / METRE), [sy, cy, sp, cp] = [Math.sin(yaw), Math.cos(yaw), Math.sin(pitch), Math.cos(pitch)];
+    const { t } = this, eye = units.map((v) => v / METRE), s = -eye[2], [sy, cy, sp, cp] = [Math.sin(yaw), Math.cos(yaw), Math.sin(pitch), Math.cos(pitch)];
     const r = [cy, 0, sy], u = [-sy * sp, cp, cy * sp], f = [sy * cp, sp, -cy * cp], tall = Math.tan(fov / 2), wide = (tall * w) / h;
-    const reach = 2000, z = (reach + NEAR) / (reach - NEAR), q = (-2 * reach * NEAR) / (reach - NEAR);
-    const view = [0, 1, 2].flatMap((i) => [r[i] / wide, u[i] / tall, f[i] * z, f[i]]).concat([0, 0, q, 0]);
-    const lens = (it) => { gl.uniform3fv(it.at.right, r.map((v) => v * wide)); gl.uniform3fv(it.at.up, u.map((v) => v * tall)); gl.uniform3fv(it.at.ahead, f); };
+    const reach = 6000, z = (reach + NEAR) / (reach - NEAR), q = (-2 * reach * NEAR) / (reach - NEAR);
+    const view = [0, 1, 2].flatMap((i) => [r[i] / wide, u[i] / tall, f[i] * z, f[i]]).concat([0, 0, q, 0]), now = hour(s), deck = wayY(s) - DECK;
+    const use = (it) => {
+      gl.useProgram(it.p);
+      if (it.at.hours) gl.uniform3fv(it.at.hours, now.colours);
+      if (it.at.stars) gl.uniform1f(it.at.stars, now.stars);
+      if (it.at.deck) gl.uniform1f(it.at.deck, deck);
+      if (it.at.right) { gl.uniform3fv(it.at.right, r.map((v) => v * wide)); gl.uniform3fv(it.at.up, u.map((v) => v * tall)); gl.uniform3fv(it.at.ahead, f); }
+      if (it.at.view) gl.uniformMatrix4fv(it.at.view, false, view);
+      if (it.at.eye) gl.uniform3fv(it.at.eye, eye);
+      if (it.at.time) gl.uniform1f(it.at.time, this.time);
+    };
 
     // Near.
     gl.bindFramebuffer(gl.FRAMEBUFFER, t.many);
@@ -303,61 +404,35 @@ export class Renderer {
     gl.depthFunc(gl.LEQUAL);
     gl.clearColor(0, 0, 0, 0);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-    gl.useProgram(this.near.p);
-    gl.uniformMatrix4fv(this.near.at.view, false, view);
-    gl.uniform3fv(this.near.at.origin, eye.map((v) => v - Math.floor(v / 8192) * 8192));
+    use(this.near);
     gl.uniform4fv(this.near.at.bite, bite ? [...bite.at.map((v, i) => v / METRE - eye[i]), bite.left] : [0, 0, 0, 0]);
-    // The sides of what is seen, each a plane through the eye.
-    const sides = [[r, wide, 1], [r, wide, -1], [u, tall, 1], [u, tall, -1]].map(([a, s, way]) => unit(f.map((v, i) => v * s + a[i] * way)));
-    this.drawn = 0;
-    for (const c of ground.shown) {
-      const low = c.corner.map((v, i) => v - eye[i]), half = c.side / 2 + c.cell, mid = low.map((v) => v + c.side / 2);
-      if (sides.some((s) => s[0] * mid[0] + s[1] * mid[1] + s[2] * mid[2] < -half * (Math.abs(s[0]) + Math.abs(s[1]) + Math.abs(s[2])))) continue;
-      gl.uniform3fv(this.near.at.corner, low.map((v) => v - c.cell));
-      gl.uniform1f(this.near.at.grain, c.cell / GRAIN);
-      gl.bindVertexArray(c.mesh.vao);
-      gl.drawElements(gl.TRIANGLES, c.mesh.n, gl.UNSIGNED_SHORT, 0);
-      this.drawn++;
+    for (const m of this.feathers(stageOf(s))) {
+      gl.uniform3fv(this.near.at.base, sub(m.base, eye));
+      gl.bindVertexArray(m.vao);
+      gl.drawArrays(gl.TRIANGLES, 0, m.n);
     }
-    gl.useProgram(this.line.p);
-    gl.uniformMatrix4fv(this.line.at.view, false, view);
-    gl.bindVertexArray(this.strand.vao);
-    gl.bindBuffer(gl.ARRAY_BUFFER, this.strand.b);
-    for (const { points, wide: thick, colour } of lines) {
-      const metres = points.map((p) => p.map((v) => v / METRE)), strip = metres.flatMap((p, i) => {
-        const way = sub(metres[Math.min(i + 1, points.length - 1)], metres[Math.max(i - 1, 0)]), side = unit(cross(way, p)) ?? r;
-        // Never thinner than a pixel or so.
-        const half = Math.max(thick / METRE / 2, (Math.hypot(...p) * tall * 1.4) / h);
-        return [...p.map((v, j) => v + side[j] * half), ...p.map((v, j) => v - side[j] * half)];
-      });
-      gl.bufferSubData(gl.ARRAY_BUFFER, 0, new Float32Array(strip));
-      gl.uniform3fv(this.line.at.colour, colour);
-      gl.drawArrays(gl.TRIANGLE_STRIP, 0, strip.length / 3);
-    }
+    this.strips(lines, r, (tall * 1.4) / h, view, use);
+    this.motes(eye, vel, (tall * 1.2) / h, now.colours);
     gl.disable(gl.DEPTH_TEST);
     gl.bindFramebuffer(gl.READ_FRAMEBUFFER, t.many);
     gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, t.one);
     gl.blitFramebuffer(0, 0, w, h, 0, 0, w, h, gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT, gl.NEAREST);
 
     // Far.
-    const grid = [Math.max(1, Math.round(w * this.share)), Math.max(1, Math.round(h * this.share))], jitter = JITTERS[this.frame++ % 16], home = eye.map((v) => Math.floor(v / PITCH));
+    const grid = [Math.max(1, Math.round(w * this.share)), Math.max(1, Math.round(h * this.share))], jitter = JITTERS[this.frame++ % 16];
     gl.bindFramebuffer(gl.FRAMEBUFFER, t.rays);
     gl.viewport(0, 0, ...grid);
-    gl.useProgram(this.far.p);
-    lens(this.far);
-    gl.uniform3iv(this.far.at.home, home);
-    gl.uniform3fv(this.far.at.eye, eye.map((v, i) => v - home[i] * PITCH));
+    use(this.far);
     gl.uniform2fv(this.far.at.size, grid);
     gl.uniform2fv(this.far.at.jitter, jitter);
-    gl.uniform1f(this.far.at.start, START);
     gl.uniform1f(this.far.at.pixel, (2 * tall) / h);
-    bind(gl, this.far.at, { depth: t.depth });
+    gl.uniform1f(this.far.at.dice, (this.frame * 0.61803399) % 1);
+    bind(gl, this.far.at, { depth: t.depth, grain: this.grain });
     cover(gl);
     const [old, fresh] = [t.kept[this.frame & 1], t.kept[1 - (this.frame & 1)]], was = this.was ?? { eye, r, u, f, wide, tall };
     gl.bindFramebuffer(gl.FRAMEBUFFER, fresh.f);
     gl.viewport(0, 0, w, h);
-    gl.useProgram(this.join.p);
-    lens(this.join);
+    use(this.join);
     gl.uniform2f(this.join.at.size, w, h);
     gl.uniform2fv(this.join.at.grid, grid);
     gl.uniform2fv(this.join.at.jitter, jitter);
@@ -371,11 +446,61 @@ export class Renderer {
     cover(gl);
     this.was = { eye, r, u, f, wide, tall };
 
-    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-    gl.useProgram(this.finish.p);
-    lens(this.finish);
-    gl.uniform2f(this.finish.at.size, w, h);
-    bind(gl, this.finish.at, { near: t.colour, far: fresh.colour, sky: this.sky });
+    // The light.
+    const parts = { near: t.colour, far: fresh.colour, deep: fresh.deep }, toward = f[0] * SUN[0] + f[1] * SUN[1] + f[2] * SUN[2];
+    gl.bindFramebuffer(gl.FRAMEBUFFER, t.half);
+    gl.viewport(0, 0, ...t.halved);
+    use(this.gather);
+    gl.uniform2fv(this.gather.at.size, t.halved);
+    bind(gl, this.gather.at, parts);
     cover(gl);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, t.soft);
+    gl.generateMipmap(gl.TEXTURE_2D);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.viewport(0, 0, w, h);
+    use(this.finish);
+    gl.uniform2f(this.finish.at.size, w, h);
+    const across = (a, size) => 0.5 + 0.5 * (a[0] * SUN[0] + a[1] * SUN[1] + a[2] * SUN[2]) / (Math.max(toward, 0.05) * size);
+    gl.uniform3f(this.finish.at.sunAt, across(r, wide), across(u, tall), Math.min(1, Math.max(0, (toward - 0.15) / 0.4)));
+    bind(gl, this.finish.at, { ...parts, soft: t.soft });
+    cover(gl);
+  }
+
+  /** Bands of light between points, never thinner than a pixel or so. */
+  strips(lines, r, thin, view, use) {
+    const { gl } = this;
+    use(this.line);
+    gl.bindVertexArray(this.strand.vao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.strand.b);
+    for (const { points, wide, colour } of lines) {
+      const m = points.map((p) => p.map((v) => v / METRE)), strip = m.flatMap((p, i) => {
+        const side = unit(cross(sub(m[Math.min(i + 1, m.length - 1)], m[Math.max(i - 1, 0)]), p)) ?? r, half = Math.max(wide / METRE / 2, Math.hypot(...p) * thin);
+        return [...p.map((v, j) => v + side[j] * half), ...colour, 1, ...p.map((v, j) => v - side[j] * half), ...colour, 1];
+      });
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(strip), gl.STREAM_DRAW);
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, m.length * 2);
+    }
+  }
+  /** What drifts in the air, drawn out by the speed it goes past at. */
+  motes(eye, vel, thin, hours) {
+    const { gl } = this, v = vel.map((x) => (x / METRE) * 0.016), out = [], dye = hours.slice(9, 12).map((c, i) => c * 0.16 + hours[15 + i] * 0.3);
+    MOTES.forEach((m, i) => {
+      const p = m.map((x, a) => { const w = (x * ROOM - eye[a] + this.time * [0.7, 0.3, 0.4][a]) % ROOM; return (w < 0 ? w + ROOM : w) - ROOM / 2; });
+      const far = Math.hypot(...p), a = Math.min(1, (far - 2.5) / 6) * Math.min(1, (ROOM / 2 - far) / 14) * (0.35 + 0.65 * ((i * 0.618) % 1));
+      if (a <= 0) return;
+      const long = Math.hypot(...v), to = long > 0.04 ? v : [0.04, 0, 0], side = unit(cross(to, p));
+      if (!side) return;
+      const half = Math.max(0.006, far * thin * 0.7), c = [...dye.map((x) => x * a), 0];
+      const [A, B, C, D] = [[-1, 1], [-1, -1], [1, -1], [1, 1]].map(([e, g]) => [...p.map((x, n) => x + to[n] * e * 0.5 + side[n] * half * g), ...c]);
+      out.push(...A, ...B, ...C, ...A, ...C, ...D);
+    });
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.ONE, gl.ONE);
+    gl.depthMask(false);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(out), gl.STREAM_DRAW);
+    gl.drawArrays(gl.TRIANGLES, 0, out.length / 7);
+    gl.depthMask(true);
+    gl.disable(gl.BLEND);
   }
 }

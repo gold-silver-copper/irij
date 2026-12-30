@@ -5,7 +5,7 @@
 export function program(gl, vertex, fragment, attributes = []) {
   const p = gl.createProgram(), shaders = [[gl.VERTEX_SHADER, vertex], [gl.FRAGMENT_SHADER, fragment]].map(([kind, source]) => {
     const s = gl.createShader(kind);
-    gl.shaderSource(s, `#version 300 es\nprecision highp float; precision highp int; precision highp sampler2D; precision highp usampler2D;\n${source}`);
+    gl.shaderSource(s, `#version 300 es\nprecision highp float; precision highp int; precision highp sampler2D;\n${source}`);
     gl.compileShader(s);
     gl.attachShader(p, s);
     return s;
@@ -25,9 +25,9 @@ export async function settled(gl, programs) {
   }
 }
 
-/** A picture, `[inner, outer, type]` by its inner format. */
+/** A picture, by its inner format. */
 export function picture(gl, inner, w, h, filter = gl.NEAREST) {
-  const [outer, type] = { [gl.RGBA16F]: [gl.RGBA, gl.HALF_FLOAT], [gl.R16F]: [gl.RED, gl.HALF_FLOAT], [gl.R32UI]: [gl.RED_INTEGER, gl.UNSIGNED_INT], [gl.RGBA32UI]: [gl.RGBA_INTEGER, gl.UNSIGNED_INT], [gl.DEPTH_COMPONENT24]: [gl.DEPTH_COMPONENT, gl.UNSIGNED_INT] }[inner];
+  const [outer, type] = { [gl.RGBA16F]: [gl.RGBA, gl.HALF_FLOAT], [gl.R16F]: [gl.RED, gl.HALF_FLOAT], [gl.R8]: [gl.RED, gl.UNSIGNED_BYTE], [gl.DEPTH_COMPONENT24]: [gl.DEPTH_COMPONENT, gl.UNSIGNED_INT] }[inner];
   const t = gl.createTexture();
   gl.bindTexture(gl.TEXTURE_2D, t);
   gl.texImage2D(gl.TEXTURE_2D, 0, inner, w, h, 0, outer, type, null);
@@ -43,6 +43,17 @@ export function target(gl, colours, depth) {
   if (depth) gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, depth, 0);
   gl.drawBuffers(colours.map((_, i) => gl.COLOR_ATTACHMENT0 + i));
   return f;
+}
+
+/** Triangles of ten numbers a corner, on the card: a place, a normal and four more. */
+export function upload(gl, { base, vertices, n }) {
+  const mesh = { vao: gl.createVertexArray(), b: gl.createBuffer(), base, n };
+  gl.bindVertexArray(mesh.vao);
+  gl.bindBuffer(gl.ARRAY_BUFFER, mesh.b);
+  gl.bufferData(gl.ARRAY_BUFFER, vertices, gl.STATIC_DRAW);
+  [[3, 0], [3, 12], [4, 24]].forEach(([size, at], i) => { gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, size, gl.FLOAT, false, 40, at); });
+  gl.bindVertexArray(null);
+  return mesh;
 }
 
 export const bind = (gl, at, textures) => Object.entries(textures).forEach(([name, t], i) => {

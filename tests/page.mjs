@@ -1,5 +1,5 @@
-// The page in a real browser: it starts, builds the world, and what is drawn
-// there is what is stood on and ridden.
+// The page in a real browser: it starts, another rides behind the menu, and
+// the stone that is seen is the stone that is met.
 
 import assert from 'node:assert/strict';
 import { mkdirSync } from 'node:fs';
@@ -16,35 +16,38 @@ try {
   await page.goto('http://127.0.0.1:8000/hyper-surf/');
   await page.waitForFunction(() => globalThis.hyper || !document.getElementById('wrong').hidden);
   assert.equal(await page.locator('#wrong').textContent(), '');
-  await page.waitForFunction(() => { const { run, world } = hyper; return world.queue.length === 0 && world.asked.size === 0 && world.ready(run.body.pos, run.body.vel); });
-  await page.screenshot({ path: 'pictures/title.png' });
 
-  const found = await page.evaluate(async () => {
-    const { run, world, METRE } = hyper, { still } = await import(new URL('src/body.js', location.href)), turn = () => new Promise(requestAnimationFrame);
-    const r = [0.5, 0.5, 0.5], down = (x, z) => { const t = world.trace([x * METRE, 60 * METRE, z * METRE], [0, -180 * METRE, 0], r.map((v) => -v), r); return t.fraction < 1 ? { y: t.end[1] / METRE, n: t.normal[1] } : null; };
-    // A close net of drops over the crest and the first of the fall: no hole anywhere.
-    const holes = [];
-    for (let x = -10; x <= 4; x += 0.7) for (let z = 3; z > -50; z -= 0.7) if (!down(x, z)) holes.push([x, z]);
-    const crest = down(0, 1), fall = down(0, -30);
-    // Off the edge and down, the world built as it goes.
-    run.again();
-    let top = 0, lost = 0, waits = 0;
-    for (let i = 0; i < 700; i++) {
-      while (!world.ready(run.body.pos, run.body.vel) && waits++ < 5000) await turn();
-      const was = run.body.speed;
-      run.step({ ...still, pitch: 0, fwd: 1 });
-      top = Math.max(top, run.body.speed);
-      if (run.body.pos[1] / METRE > -230) lost = Math.max(lost, was - run.body.speed);
-    }
-    return { holes: holes.slice(0, 5), crest, fall, top, lost, down: -run.body.pos[1] / METRE, waits };
+  const apart = await page.evaluate(async () => {
+    const from = (f) => import(new URL(`src/${f}`, location.href)), { FIELD, stone, wayX, wayY } = await from('field.js'), { COVER, cover, program, settled } = await from('gl.js');
+    const gl = document.createElement('canvas').getContext('webgl2'), N = 256;
+    gl.getExtension('EXT_color_buffer_float');
+    const at = Array.from({ length: N }, (_, i) => { const s = 37 * i, r = (n) => ((i * n) % 1) * 2 - 1; return [wayX(s) + r(0.618) * 420, wayY(s) + 90 + r(0.755) * 260, -s]; });
+    const it = program(gl, COVER, `${FIELD} uniform vec3 at[${N}]; out vec4 d; void main() { d = vec4(stone(at[int(gl_FragCoord.x)]), 0.0, 1.0); }`);
+    await settled(gl, [it]);
+    const t = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, t);
+    gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA32F, N, 1);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, gl.createFramebuffer());
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t, 0);
+    gl.viewport(0, 0, N, 1);
+    gl.useProgram(it.p);
+    gl.uniform3fv(it.at.at, at.flat());
+    cover(gl);
+    const seen = new Float32Array(N * 4);
+    gl.readPixels(0, 0, N, 1, gl.RGBA, gl.FLOAT, seen);
+    return at.map((p, i) => [stone(...p), seen[i * 4], p]).sort((a, b) => Math.abs(b[0] - b[1]) - Math.abs(a[0] - a[1]))[0];
   });
-  console.log(found);
-  assert.deepEqual(found.holes, []);
-  assert.ok(Math.abs(found.crest.y - 1) < 0.1 && found.crest.n > 0.99, 'the crest is level, a metre up');
-  assert.ok(found.fall.n < 0.7, 'the fall is too steep to stand on');
-  assert.ok(found.down > 100 && found.top > 1500, 'it went over and down');
-  assert.ok(found.lost < 60, 'no seam on the way took its speed');
-  await page.waitForTimeout(3000);
-  await page.screenshot({ path: 'pictures/ride.png' });
+  console.log('farthest apart', apart);
+  assert.ok(Math.abs(apart[0] - apart[1]) < 0.05, 'the stone met is the stone seen');
+
+  await page.waitForTimeout(6000);
+  await page.screenshot({ path: 'pictures/title.png' });
+  for (const [name, stage] of [['dusk', 11], ['night', 20], ['dawn', 29]]) {
+    await page.evaluate((k) => { const { other, METRE } = hyper; other.body.pos[2] = -(16 + 520 * k + 5) * METRE; other.back(); }, stage);
+    await page.waitForTimeout(6000);
+    await page.screenshot({ path: `pictures/${name}.png` });
+  }
+  const gone = await page.evaluate(() => -hyper.other.body.pos[2] / hyper.METRE);
+  assert.ok(gone > 16 + 520 * 29 + 40, 'the other rides on');
   assert.deepEqual(wrong, []);
 } finally { await browser.close(); }

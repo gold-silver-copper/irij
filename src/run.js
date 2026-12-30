@@ -31,8 +31,17 @@ export class Run {
     this.was = { pos: this.body.pos, eye: this.body.eye };
     if (ask.letGo) this.hook.letGo();
     if (ask.throw) this.hook.throw(this.eye, aim(ask.yaw, ask.pitch));
-    const bit = this.hook.tick(this.world, this.body, this.cv.tick);
-    return { bit, ...this.body.step(this.world, ask, this.cv) };
+    const bit = this.hook.tick(this.world, this.body, this.cv.tick), did = this.body.step(this.world, ask, this.cv);
+    return { bit, back: this.world.lost?.(this.body.pos) ? this.back() : null, ...did };
+  }
+
+  /** Given back by the cloud, over the feather last ridden and still going. The way it looks then. */
+  back() {
+    const { pos, vel, yaw } = this.world.back(this.body.pos, this.body.speed);
+    this.hook.letGo();
+    this.body = Object.assign(new Body(pos), { vel });
+    this.was = { pos, eye: this.body.eye };
+    return { yaw };
   }
 
   /** On by `dt` seconds. `hands(share)` says what is asked, `share` of the way through the frame. */
