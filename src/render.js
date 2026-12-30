@@ -69,12 +69,27 @@ vec3 aired(vec3 c, vec3 d, float t, vec3 p) {
 }
 `;
 
+/**
+ * For what is drawn as triangles: whether a cloud between it and the eye hides
+ * it at this dot, and the cloud itself is seen there; a finer sieve the thinner
+ * the cloud is.
+ */
+const VEIL = `
+bool veiled(vec3 d, float t, vec3 eye) {
+  float to = eye.y + d.y * t, D = deckAt(eye.y) - 30.0;
+  if ((eye.y - D) * (to - D) >= 0.0) D = deckAt(to) - 30.0;
+  if ((eye.y - D) * (to - D) >= 0.0) return false;
+  float u = (D - eye.y) / d.y, thick = max(heap(eye.xz + d.xz * u, log2(max(1.0, u / 400.0))) + 70.0, 0.0);
+  float shut = (1.0 - exp(-thick * 0.035 / max(abs(d.y), 0.12))) * smoothstep(0.0, 25.0, abs(eye.y - D)) * smoothstep(0.0, 25.0, abs(to - D));
+  return shut * 1.06 > 0.03 + fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+}
+`;
 const NEAR_V = `uniform mat4 view; uniform vec3 base;
 in vec3 at, way; in vec4 where_;
 out vec3 v, n; centroid out vec4 on;
 void main() { v = base + at; n = way; on = where_; gl_Position = view * vec4(v, 1.0); }`;
 const SHINE = `const vec3 SUN = normalize(vec3(${SUNWARD.map((v) => v.toFixed(2)).join(', ')}));`;
-const NEAR_F = `${SHINE}${AIR}
+const NEAR_F = `${SHINE}${AIR}${VEIL}
 uniform vec3 eye; uniform vec4 bite;
 in vec3 v, n; centroid in vec4 on; out vec4 ink;
 /** A line every 'gap' along 'x', as wide as 'wide', fading as it grows too fine to be drawn. */
@@ -108,6 +123,7 @@ void main() {
     float q = distance(v, bite.xyz), front = 26.0 * (1.0 - bite.w), wide = 0.16 + 0.012 * front;
     c += glow * 2.0 * bite.w * (1.0 - smoothstep(0.0, wide, abs(q - front)));
   }
+  if (veiled(d, t, eye)) discard;
   ink = vec4(min(aired(c, d, t, v + eye), 12.0), 1.0);
 }`;
 
@@ -136,7 +152,7 @@ void main() {
   sun = float(at.w >> 8u) / 255.0;
   gl_Position = view * vec4(v, 1.0);
 }`;
-const GROUND_F = `${SHINE}${AIR}${STONE}
+const GROUND_F = `${SHINE}${AIR}${VEIL}${STONE}
 uniform vec3 eye; uniform vec4 bite;
 in vec3 v, n; in vec4 colour; in float sun; out vec4 ink;
 void main() {
@@ -157,6 +173,7 @@ void main() {
     float r = distance(v, bite.xyz), front = 26.0 * (1.0 - bite.w);
     c += hours[5] * 2.5 * bite.w * (1.0 - smoothstep(0.0, 0.16 + 0.012 * front, abs(r - front)));
   }
+  if (veiled(d, t, eye)) discard;
   ink = vec4(min(aired(c, d, t, p), 12.0), 1.0);
 }`;
 
@@ -251,7 +268,7 @@ void main() {
       if (in_ <= 0.0) continue;
       float thick = 1.0 - exp(-min(in_, 60.0) * step_ * 0.0011), light = clamp(0.55 + (top_ - heap(p.xz + SUN.xz * 90.0, lod)) / 70.0, 0.0, 1.0) * exp(-in_ * 0.012);
       // From under, it is the low sun on its belly that is seen.
-      if (d.y > 0.0) light = 0.25 + 0.6 * clamp((heap(p.xz + SUN.xz * 90.0, lod) - top_) / 70.0 + 0.5, 0.0, 1.0);
+      if (d.y > 0.0) light = mix(light, 0.25 + 0.6 * clamp((heap(p.xz + SUN.xz * 90.0, lod) - top_) / 70.0 + 0.5, 0.0, 1.0), smoothstep(0.0, 0.12, d.y));
       vec3 col = mix(hours[4] * 0.80 + hours[1] * 0.22, hours[2] * 0.72 + hours[3] * 0.085, light) + hours[3] * 0.035 * pow(max(dot(d, SUN), 0.0), 6.0);
       float f = 1.0 - exp(-pow(u / 5600.0, 1.5));
       sum += mix(col, haze(d) * 0.92, f) * thick * left; seen += u * thick * left; weight += thick * left;
