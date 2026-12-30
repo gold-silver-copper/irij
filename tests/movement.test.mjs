@@ -139,19 +139,24 @@ test('a throw bites the wall its arc meets, and comes back from the sky', () => 
   assert.equal(h.state, 'stowed');
 });
 
-/** Holds the view along the face's level line and the strafe key into it, as a rider does. */
+/** Set on the inner face of the first ramp, already going. */
+function mounted(world, start) {
+  const run = new Run(world, start), a = 0.5, r = 6500;
+  run.body.pos = along(world.trace([Math.cos(a) * r, 200, Math.sin(a) * r], [0, -6000, 0], MINS, [16, 62, 16]).end, [0, 1, 0], 1);
+  run.body.vel = [-Math.sin(a) * 700, -150, Math.cos(a) * 700];
+  return run;
+}
+/** Holds the view along the face's level line, and the strafe key into it while sinking faster than the ramp does. */
 function rider(run) {
-  const { body } = run;
-  let n = null, yaw = run.start.yaw;
+  let n = null, yaw = 0;
   return () => {
-    n = body.surf ?? n;
-    if (n && !body.ground) {
-      let way = [-n[2], 0, n[0]];
-      if (dot(way, body.vel) < 0) way = [-way[0], 0, -way[2]];
-      yaw = Math.atan2(way[0], -way[2]);
-    }
-    const side = n && body.surf ? Math.sign(-dot(basis(yaw)[1], n)) : 0;
-    return { ...still, yaw, pitch: 0, fwd: n ? 0 : 1, side };
+    const { vel, surf, ground, speed } = run.body;
+    n = surf ?? n;
+    let way = n && !ground ? unit([-n[2], 0, n[0]]) : unit([vel[0], 0, vel[2]]) ?? basis(yaw)[0];
+    if (dot(way, vel) < 0) way = [-way[0], 0, -way[2]];
+    yaw = Math.atan2(way[0], -way[2]);
+    const side = surf && vel[1] < -0.12 * speed ? Math.sign(-dot(basis(yaw)[1], n)) : 0;
+    return { ...still, yaw, pitch: 0, fwd: ground ? 1 : 0, side };
   };
 }
 test('a rider goes down the screw, and no seam between facets stops them', () => {
@@ -159,7 +164,7 @@ test('a rider goes down the screw, and no seam between facets stops them', () =>
   // Every face met in a tick, to say what a knock was.
   let faces = [], riding = 0, seams = 0, top = 0;
   const world = { trace: (...sweep) => { const t = mesh.trace(...sweep); if (t.fraction < 1) faces.push(t.normal.map((v) => +v.toFixed(3)).join()); return t; } };
-  const run = new Run(world, start), hands = rider(run);
+  const run = mounted(world, start), hands = rider(run);
   for (let i = 0; i < 3000; i++) {
     const before = run.body.vel, was = run.body.surf;
     faces = [];
@@ -179,11 +184,11 @@ test('a rider goes down the screw, and no seam between facets stops them', () =>
   assert.ok(seams > 200 && top > 900);
 });
 test('the same hands end in the same place', () => {
-  const place = () => { const { triangles, start } = screw(), run = new Run(new Mesh(triangles), start), hands = rider(run); for (let i = 0; i < 800; i++) run.step(hands()); return [run.body.pos, run.body.vel]; };
+  const place = () => { const { triangles, start } = screw(), run = mounted(new Mesh(triangles), start), hands = rider(run); for (let i = 0; i < 800; i++) run.step(hands()); return [run.body.pos, run.body.vel]; };
   assert.deepEqual(place(), place());
 });
 test('the screw is drawn and ridden within a tick', () => {
-  const { triangles, start } = screw(), run = new Run(new Mesh(triangles), start), hands = rider(run), from = performance.now();
+  const { triangles, start } = screw(), run = mounted(new Mesh(triangles), start), hands = rider(run), from = performance.now();
   for (let i = 0; i < 2000; i++) run.step(hands());
   const each = (performance.now() - from) / 2000;
   console.log(`${triangles.length} triangles, ${each.toFixed(3)} ms a tick`);
