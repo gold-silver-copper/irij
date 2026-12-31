@@ -11,7 +11,9 @@ import { cross, sub, unit } from './vec.js';
 
 const PIXELS = 2.3e6, NEAR = 0.35, FAR = 12000;
 /** How far off steps, stones and plates are drawn, the net, the things strewn about, and landmarks. */
-const SIGHT = [230, 560, 1500], NET = 2300, STREWN = 700, MARKS = 5200;
+const SIGHT = [230, 560, 1500], NET = 1900, STREWN = 700, MARKS = 5200;
+/** The net goes into the haze at this share of the way things do, that the ways about one stand out and the sky is not full of far ones. */
+const THIN = 0.42;
 /** Squares of the shallows: near ones fine, far ones coarse. */
 const TILE = 240, WIDE = 1920;
 const { floor, ceil, hypot, min, max, round, tan, sin, cos } = Math;
@@ -242,7 +244,9 @@ export class View {
       const mine = [...this.nets.values()].filter((m) => m && m.kind === k && seen(m.mid, m.round)), marks = this.kits[k].tracks ? this.marks.filter((m) => m.kind === k && seen([m.x, m.y + 150, m.z], 420)) : [];
       if (!mine.length && !marks.length) continue;
       const a = use(k, 'ramp');
+      gl.uniform1f(a.range_, range * THIN);
       for (const m of mine) { gl.uniform3fv(a.base, m.base); gl.bindVertexArray(m.vao); gl.drawArrays(gl.TRIANGLES, 0, m.n); this.drawn++; }
+      gl.uniform1f(a.range_, range);
       for (const m of marks) { gl.uniform3f(a.base, m.x, m.y, m.z); gl.bindVertexArray(this.kits[k].tracks.vao); gl.drawArrays(gl.TRIANGLES, 0, this.kits[k].tracks.n); this.drawn++; }
     }
     for (const k of kinds) {
