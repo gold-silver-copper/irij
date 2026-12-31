@@ -72,6 +72,28 @@ test('every kind of great ride goes from its top to its end, and a pipe swings o
   }
   assert.equal(Object.keys(seen).length, 5);
 });
+test('who rides over the crest of a feather loses no speed to it', () => {
+  const world = new World();
+  let over = 0;
+  for (const axis of [0, 1]) for (const line of [-1, 0, 1]) for (const n of [-1, 0]) for (const f of world.feathers.way(axis, line, n, 0)) for (const side of [-1, 1]) for (const v of [1500, 2400, 3200]) for (const tilt of [0.04, 0.1, 0.2]) {
+    const p = f.at(f.long * 0.4), q = f.at(f.long * 0.4 + 4), way = [q.x - p.x, q.y - p.y, q.z - p.z], long = length(way), out = [f.dz * side, 0, -f.dx * side];
+    if (p.w < 6) continue;
+    const run = new Run(world, { pos: [p.x + out[0] * 1.2, p.y - 0.87, p.z + out[2] * 1.2].map((c) => c * METRE), yaw: 0 });
+    run.body.vel = way.map((c, k) => (c / long) * v - out[k] * v * tilt + (k === 1 ? v * tilt * 1.35 : 0));
+    let crossed = false;
+    for (let i = 0; i < 60; i++) {
+      const was = length(run.body.vel);
+      run.step({ ...still, yaw: Math.atan2(way[0], -way[2]) });
+      assert.ok(was - length(run.body.vel) < 400, `${axis} ${line} ${n}, ${side} at ${v} and ${tilt}: ${was} to ${length(run.body.vel)}`);
+      const at = run.body.pos.map((c) => c / METRE), [t, across] = f.along(at);
+      if (t > f.long - 10) break;
+      const here = f.at(Math.max(0, t));
+      crossed ||= (across - f.along([here.x, 0, here.z])[1]) * side < -0.4;
+    }
+    if (crossed) over++;
+  }
+  assert.ok(over > 100, `${over} went over`);
+});
 test('who comes to rest in a crease is thrown out of it, the way they look', () => {
   const world = new World(), walls = solid([box([-1e4, -1e4, -1e4], [1e4, 0, 1e4])]), run = new Run({ trace: walls.trace, crease: world.crease }, { pos: [0, 100, 0], yaw: 0 });
   let out = false;

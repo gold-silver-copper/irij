@@ -113,8 +113,9 @@ function clip({ planes, face, shell }, a, delta, mins, maxs, t) {
   }
   if (enter < leave && enter > -1 && enter < t.fraction) {
     t.fraction = enter;
-    // Within a hair of the face where it meets the triangle, it met the face.
-    t.normal = normal(front >= 0 && frontOff + frontToward * enter > -SHAVE ? front : hit);
+    // Within a hair of the face where it meets the triangle, it met the face. A shell's edges are
+    // seams, and no walls: who meets one is turned aside by its face, which they are coming at.
+    t.normal = normal(shell ? 0 : front >= 0 && frontOff + frontToward * enter > -SHAVE ? front : hit);
   }
 }
 
