@@ -57,7 +57,7 @@ class Feather {
     }
     return held;
   }
-  /** What is drawn of it: a place from its beginning, a normal, and how far from the ridge, along it and from the edge, and whether it is the under side. */
+  /** What is drawn of it: a place from its beginning, a normal, and how far from the ridge, along it and from the edge, and whether it is the under side: 1, a quarter if there is one behind it, or nothing if it is seen from both. */
   shape() {
     const out = [], first = this.at(0), base = [first.x, first.y, first.z];
     const slope = (t) => { const p = this.at(Math.max(0, t - 2)), q = this.at(Math.min(this.long, t + 2)), d = Math.min(this.long, t + 2) - Math.max(0, t - 2); return [(this.along([q.x, 0, q.z])[1] - this.along([p.x, 0, p.z])[1]) / d, (q.y - p.y) / d]; };
@@ -67,7 +67,7 @@ class Feather {
         const corner = (e, which) => {
           const p = e.ring[which], far = which === 0 || which === 2 ? 0 : e.w, [dx, dy] = e.by, up = under ? -1 : 1, lean = hand * (under ? 0.5 : STEEP);
           const on = -lean * dx - up * dy;
-          return [...sub(p, base), ...unit([this.dx * on + this.dz * lean, up, this.dz * on - this.dx * lean]), far * 1.68, this.rises ? e.t : -1 - e.t, (e.w - far) * 1.68, under];
+          return [...sub(p, base), ...unit([this.dx * on + this.dz * lean, up, this.dz * on - this.dx * lean]), far * 1.68, this.rises ? e.t : -1 - e.t, (e.w - far) * 1.68, under || 0.25];
         };
         const [p, q, r, s] = [corner(a, n), corner(a, m), corner(b, m), corner(b, n)];
         out.push(p, q, r, p, r, s);
@@ -114,7 +114,7 @@ class Ride {
       r.far = line.map((_, k) => { let d = 0; for (let n = Math.min(k, low); n < Math.max(k, low); n++) d += Math.hypot(line[n][0] - line[n + 1][0], line[n][1] - line[n + 1][1]); return d; });
       r.far.push(0);
     }
-    this.low = this.rings[0].ring.length >> 1;
+    this.bottom = (this.rings[0].ring.length - 1) >> 1;
     const all = this.rings.flatMap((r) => r.ring);
     [this.lo, this.hi] = [Math.min, Math.max].map((f) => [0, 1, 2].map((k) => all.reduce((m, p) => f(m, p[k]), all[0][k])));
     this.mid = this.lo.map((v, k) => (v + this.hi[k]) / 2);
@@ -149,8 +149,8 @@ class Ride {
     const out = [], base = this.rings[0].at;
     for (let n = 0; n < this.count; n++) for (const { a, b, k, m, under, to } of this.faces(n)) {
       const corner = (r, c) => {
-        const across = sub(r.ring[m], r.ring[k]), normal = unit(cross(across, r.on)) ?? r.up, up = dot(normal, sub(to, r.ring[c])) > 0 === under ? normal.map((v) => -v) : normal, lip = r.far[c <= this.low ? 0 : r.far.length - 2];
-        return [...sub(r.ring[c], base), ...up, r.far[c], -1 - r.s, under && c === r.far.length - 1 ? lip : lip - r.far[c], under ? 1 : 0];
+        const across = sub(r.ring[m], r.ring[k]), normal = unit(cross(across, r.on)) ?? r.up, up = dot(normal, sub(to, r.ring[c])) > 0 === under ? normal.map((v) => -v) : normal, lip = r.far[k < this.bottom || k === r.far.length - 1 ? 0 : r.far.length - 2];
+        return [...sub(r.ring[c], base), ...up, r.far[c], -1 - r.s, lip - r.far[c], under ? 1 : a.ring.length === 8 ? 0 : 0.25];
       };
       const [p, q, r, s] = [corner(a, k), corner(a, m), corner(b, m), corner(b, k)];
       out.push(p, q, r, p, r, s);

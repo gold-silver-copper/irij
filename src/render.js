@@ -11,7 +11,7 @@ import { GRAIN, VIEW } from './ground.js';
 import { cross, sub, unit } from './vec.js';
 
 /** How far the world is seen (m), the nearest thing drawn, and how far off feathers are. */
-const FAR = 8500, NEAR = 0.1, AHEAD = 2500;
+const FAR = 8500, NEAR = 0.2, AHEAD = 2500;
 /** Where the rays set out: a little short of where the ground's chunks end. */
 const START = VIEW * 0.85;
 /** The most dots that are drawn. */
@@ -100,7 +100,8 @@ float line(float x, float gap, float wide) {
 void main() {
   float t = length(v), across = max(on.x, 0.0), s = abs(on.y), edge = max(on.z, 0.0);
   vec3 d = v / t, m = normalize(n);
-  if (dot(m, d) > 0.0) m = -m;
+  // Two sides so thin would show through one another from afar.
+  if (dot(m, d) > 0.0) { if (on.w > 0.1) discard; m = -m; }
   float face = clamp(-dot(m, d), 0.0, 1.0), fresnel = 0.04 + 0.96 * pow(1.0 - face, 5.0);
   // Barbs that sweep back from the ridge, silk between them.
   float barb = s + across * 0.9, fine = line(barb, 2.0, 0.10) + 0.5 * line(barb, 0.5, 0.03), main_ = line(barb, 10.0, 0.30);
@@ -108,12 +109,12 @@ void main() {
   vec3 film = 0.5 + 0.5 * cos(6.2831853 * (vec3(0.0, 0.33, 0.62) + face * 0.9 + across * 0.018));
   vec3 body = mix(hours[5] * 0.10 + hours[4] * 0.16, film * hours[5] * 0.32, 0.45) * (0.72 + 0.28 * silk * (1.0 - smoothstep(0.5, 2.0, fwidth(barb))));
   float sun = max(dot(m, SUN), 0.0);
-  vec3 c = body * (hours[3] * sun * 0.62 / (1.0 + 1.5 * sun * sun) + mix(hours[4], hours[0] + hours[1] * 0.6, 0.5 + 0.5 * m.y) * 1.1);
+  vec3 c = body * (hours[3] * sun * 0.62 + mix(hours[4], hours[0] + hours[1] * 0.6, 0.5 + 0.5 * m.y) * 1.1);
   vec3 r = reflect(d, m);
   c += dome(normalize(vec3(r.x, abs(r.y) + 0.02, r.z))) * fresnel * 0.62;
   // The sheen runs across the barbs, as it does on silk.
   vec3 h = normalize(SUN - d);
-  c += hours[3] / (1.0 + 2.0 * sun) * (0.10 * pow(max(dot(m, h), 0.0), 60.0) + 0.02 * pow(max(dot(m, h), 0.0), 8.0));
+  c += hours[3] * (0.10 * pow(max(dot(m, h), 0.0), 60.0) + 0.02 * pow(max(dot(m, h), 0.0), 8.0));
   vec3 glow = hours[5] * 1.25;
   float quill = 1.0 - smoothstep(0.10, 0.10 + max(0.25, fwidth(across)), across), rim = exp(-edge * 1.7) * 0.8 + (1.0 - smoothstep(0.18, 0.18 + max(0.15, fwidth(edge)), edge)) * 1.4;
   c += glow * (fine * 0.22 + main_ * 0.55 + quill * 1.3 + rim) * (on.w > 0.5 ? 0.35 : 1.0);
