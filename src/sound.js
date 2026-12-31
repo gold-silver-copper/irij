@@ -1,78 +1,75 @@
-// The air going by, the claw and the ground, which are noise, shaped; and the
-// music, a slow chord that changes with every feather and opens with the
-// speed, and a bell for every landing.
+// The air going by, the feet, the hook, and the regions' own music, each turned
+// up where one is. A region without music has a chord of its own, and every hop
+// is the next note over it.
 
-/** The chords the feathers go through, in half tones from the lowest note, and the bell's notes over each. */
-const CHORDS = [[0, 7, 14, 16], [-4, 8, 12, 15], [-7, 5, 12, 21], [-2, 5, 14, 17]], BELLS = [24, 28, 31, 35, 38, 43];
-const note = (n) => 98 * 2 ** (n / 12);
+const note = (n) => 110 * 2 ** (n / 12), SCALE = [0, 2, 4, 7, 9];
+const CHORDS = [[0, 7, 16], [-3, 4, 12], [5, 12, 21], [-5, 7, 14], [2, 9, 17], [-7, 5, 12], [3, 10, 19], [-2, 5, 14], [-4, 8, 15], [1, 8, 17], [-5, 2, 11]];
 
 export class Sound {
-  constructor() {
-    const ctx = (this.ctx = new AudioContext()), secs = 3, noise = ctx.createBuffer(1, ctx.sampleRate * secs, ctx.sampleRate), data = noise.getChannelData(0);
-    for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
-    this.noise = noise;
-    this.out = new GainNode(ctx, { gain: 0.5 });
-    this.out.connect(ctx.destination);
-    const air = new AudioBufferSourceNode(ctx, { buffer: noise, loop: true });
-    this.band = new BiquadFilterNode(ctx, { type: 'bandpass', frequency: 200, Q: 0.6 });
-    this.wind = new GainNode(ctx, { gain: 0 });
-    air.connect(this.band).connect(this.wind).connect(this.out);
-    air.start();
-    // A great room: three seconds of noise that dies away.
-    const hall = ctx.createBuffer(2, ctx.sampleRate * 3, ctx.sampleRate);
-    for (const c of [0, 1]) { const d = hall.getChannelData(c); for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / d.length) ** 3; }
-    this.room = new ConvolverNode(ctx, { buffer: hall });
-    this.room.connect(new GainNode(ctx, { gain: 0.5 })).connect(this.out);
-    this.veil = new BiquadFilterNode(ctx, { type: 'lowpass', frequency: 300, Q: 0.4 });
-    this.veil.connect(this.out);
-    this.veil.connect(this.room);
-    this.voices = CHORDS[0].flatMap((n, i) => [-5, 5].map((detune) => {
-      const o = new OscillatorNode(ctx, { type: i ? 'triangle' : 'sawtooth', frequency: note(n), detune });
-      o.connect(new GainNode(ctx, { gain: 0.045 })).connect(this.veil);
-      o.start();
-      return o;
-    }));
-    this.chord = 0;
+  constructor(regions) { this.regions = regions; this.ctx = null; this.on = false; this.voices = []; this.beat = 0; }
+  open() {
+    const ctx = (this.ctx = new AudioContext()), node = (Kind, props, to) => { const n = new Kind(ctx, props); if (to) n.connect(to); return n; };
+    this.node = node;
+    const end = node(DynamicsCompressorNode, { threshold: -14, ratio: 5 }, ctx.destination);
+    this.out = node(GainNode, { gain: 0.6 }, end);
+    const b = (this.noise = ctx.createBuffer(1, ctx.sampleRate * 3, ctx.sampleRate)), d = b.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    this.band = node(BiquadFilterNode, { type: 'bandpass', frequency: 300, Q: 0.6 }, (this.wind = node(GainNode, { gain: 0 }, this.out)));
+    const s = new AudioBufferSourceNode(ctx, { buffer: b, loop: true });
+    s.connect(this.band); s.start();
+    const hall = ctx.createBuffer(2, ctx.sampleRate * 2, ctx.sampleRate);
+    for (const c of [0, 1]) { const h = hall.getChannelData(c); for (let i = 0; i < h.length; i++) h[i] = (Math.random() * 2 - 1) * (1 - i / h.length) ** 3.2; }
+    this.room = node(ConvolverNode, { buffer: hall }, node(GainNode, { gain: 0.4 }, this.out));
   }
+  rest(still) { this.on = !still; if (still) this.ctx?.suspend(); else { if (!this.ctx) this.open(); this.ctx.resume(); } }
 
-  /** The speed in units a second, and whether a face is close under the hull. */
-  air(speed, riding) {
-    const now = this.ctx.currentTime, s = Math.min(speed / 3500, 1.5);
-    this.band.frequency.setTargetAtTime(160 + 1500 * s + (riding ? 500 * s : 0), now, 0.06);
-    this.wind.gain.setTargetAtTime(Math.min(1, s * s * 2.2 + s * 0.12) * (riding ? 1.25 : 1), now, 0.08);
-  }
-
-  /** The chord of a stage, and how far the speed opens it. */
-  music(stage, speed) {
-    const now = this.ctx.currentTime, chord = stage % CHORDS.length;
-    this.veil.frequency.setTargetAtTime(260 + 1900 * Math.min(1, speed / 3300) ** 2, now, 0.5);
-    if (chord === this.chord) return;
-    this.chord = chord;
-    this.voices.forEach((v, i) => v.frequency.setTargetAtTime(note(CHORDS[chord][i >> 1]), now, 0.18));
-  }
-
-  /** A landing, higher the longer one was in the air (s). */
-  bell(flown) {
-    const { ctx } = this, now = ctx.currentTime, n = note(CHORDS[this.chord][0] % 12 + BELLS[Math.min(BELLS.length - 1, Math.floor(flown * 2))]);
-    for (const [times, loud, long] of [[1, 0.11, 0.7], [2.76, 0.035, 0.25], [5.4, 0.015, 0.1]]) {
-      const o = new OscillatorNode(ctx, { frequency: n * times }), g = new GainNode(ctx, { gain: 0 });
-      g.gain.setTargetAtTime(loud, now, 0.004);
-      g.gain.setTargetAtTime(0, now + 0.03, long);
-      o.connect(g);
-      g.connect(this.room);
-      g.connect(this.out);
-      o.start(now);
-      o.stop(now + long * 8);
+  /** The music of a kind of region, made when it is first heard. */
+  voice(kind) {
+    let v = this.voices[kind];
+    if (v) return v;
+    const { ctx } = this, out = this.node(GainNode, { gain: 0 }, this.out), r = this.regions[kind];
+    if (r.voice) v = r.voice(ctx, out);
+    else {
+      const veil = this.node(BiquadFilterNode, { type: 'lowpass', frequency: 300, Q: 0.4 }, out);
+      for (const n of CHORDS[kind]) for (const detune of [-6, 6]) { const o = new OscillatorNode(ctx, { type: 'triangle', frequency: note(n), detune }); o.connect(this.node(GainNode, { gain: 0.05 }, veil)); o.start(); }
+      v = { play: ({ speed }) => veil.frequency.setTargetAtTime(220 + 1500 * Math.min(1, speed / 2500), ctx.currentTime, 0.4) };
     }
+    return (this.voices[kind] = Object.assign(v, { out }));
   }
-
-  hit(pitch, loud, long) {
-    const { ctx } = this, now = ctx.currentTime, from = new AudioBufferSourceNode(ctx, { buffer: this.noise });
-    const f = new BiquadFilterNode(ctx, { type: 'bandpass', frequency: pitch, Q: 2.5 }), g = new GainNode(ctx, { gain: loud });
-    g.gain.setTargetAtTime(0, now, long);
-    from.connect(f).connect(g).connect(this.out);
-    from.start(now, Math.random() * 2, long * 8);
+  /** Once a frame. `region` as the map gives it, `speed` in u/s. */
+  play({ region, ...how }) {
+    if (!this.on || !this.ctx) return;
+    const now = this.ctx.currentTime, k = Math.min(how.speed / 3500, 1.5);
+    this.band.frequency.setTargetAtTime(180 + 1500 * k + (how.surf ? 500 * k : 0), now, 0.06);
+    this.wind.gain.setTargetAtTime(Math.min(0.8, k * k * 1.4 + k * 0.08) * (how.surf ? 1.3 : 1), now, 0.08);
+    this.region = region;
+    const share = { [region.kind]: 1 - region.share, [region.other]: region.share };
+    for (const kind of [region.kind, region.other]) if (share[kind] > 0.01) this.voice(kind);
+    this.voices.forEach((v, i) => { const s = share[i] ?? 0; v.out.gain.setTargetAtTime(s, now, 0.4); if (s > 0.01) v.play?.(how); else v.hush?.(); });
+    this.beat = this.voices[region.kind]?.beat ?? 0;
   }
-
-  rest(on) { on ? this.ctx.suspend() : this.ctx.resume(); }
+  tone(f, loud, long, type = 'sine', wait = 0) {
+    if (!this.on) return;
+    const t = this.ctx.currentTime + wait, o = new OscillatorNode(this.ctx, { type, frequency: f }), g = new GainNode(this.ctx, { gain: 0 });
+    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(loud, t + 0.006); g.gain.exponentialRampToValueAtTime(0.0004, t + long);
+    o.connect(g); g.connect(this.out); g.connect(this.room); o.start(t); o.stop(t + long + 0.02);
+  }
+  puff(pitch, loud, long, Q = 1.5) {
+    if (!this.on) return;
+    const t = this.ctx.currentTime, s = new AudioBufferSourceNode(this.ctx, { buffer: this.noise }), f = new BiquadFilterNode(this.ctx, { type: 'bandpass', frequency: pitch, Q }), g = new GainNode(this.ctx, { gain: loud });
+    g.gain.setTargetAtTime(0, t, long); s.connect(f).connect(g); g.connect(this.out); s.start(t, Math.random() * 2, long * 7);
+  }
+  /** The `n`-th hop in a row, on a platform of a size. */
+  hop(n, size) {
+    const kind = this.region?.kind ?? 0, v = this.voices[kind];
+    if (v?.hop) { v.hop(n); return; }
+    const k = Math.min(n, 14), f = note(12 + CHORDS[kind][0] + SCALE[k % 5] + 12 * Math.floor(k / 5));
+    this.tone(f, 0.16, 0.5, 'triangle'); if (n > 4) this.tone(f * 2, 0.05, 0.35); if (n % 4 === 0) this.tone(f / 4, 0.2, 0.4); if (size === 2) this.tone(f / 2, 0.12, 0.8);
+  }
+  splash(speed) { this.puff(900, 0.5, 0.09, 0.6); this.puff(260, Math.min(0.6, speed / 1500), 0.12); }
+  thud(hard) { this.puff(130, Math.min(1.4, hard / 500), 0.05); }
+  ring(flown) { const f = note(24 + SCALE[Math.min(4, Math.floor(flown * 2))]); this.tone(f, 0.12, 1); this.tone(f * 2.76, 0.03, 0.3); }
+  bite() { this.puff(2600, 1, 0.03, 3); this.tone(1240, 0.08, 0.15, 'square'); }
+  whoosh() { this.puff(700, 1, 0.16, 0.7); }
+  chime() { [0, 4, 7, 12, 16].forEach((n, i) => this.tone(note(24 + n), 0.2, 1.6, 'triangle', i * 0.09)); }
 }

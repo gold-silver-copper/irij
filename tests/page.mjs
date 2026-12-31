@@ -1,67 +1,46 @@
-// The page in a real browser: it starts, builds the islands, and what is drawn
-// there is what is ridden.
+// The page in a real browser: every region is built, no shader fails, and one
+// can set off, hop and ride.
 
 import assert from 'node:assert/strict';
 import { mkdirSync } from 'node:fs';
 import { chromium } from 'playwright-core';
 
 mkdirSync('pictures', { recursive: true });
-const browser = await chromium.launch({ channel: 'chrome', args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
+const browser = await chromium.launch({ channel: 'chrome', args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--autoplay-policy=no-user-gesture-required'] });
 try {
   // Small, for a graphics card that is not one.
   const page = await browser.newPage({ viewport: { width: 480, height: 270 } }), wrong = [];
-  page.setDefaultTimeout(400000);
+  page.setDefaultTimeout(600000);
   page.on('pageerror', (e) => wrong.push(String(e)));
   page.on('console', (m) => { if (m.type() === 'error') wrong.push(m.text()); });
+  page.on('response', (r) => { if (r.status() >= 400) wrong.push(`${r.status()} ${r.url()}`); });
   await page.goto('http://127.0.0.1:8000/irij/');
-  await page.waitForFunction(() => globalThis.irij || !document.getElementById('wrong').hidden);
+  await page.waitForFunction(() => globalThis.irij?.frames > 2 || !document.getElementById('wrong').hidden);
   assert.equal(await page.locator('#wrong').textContent(), '');
-  await page.waitForFunction(() => { const { queue, asked, built } = irij.world.ground; return built.size > 0 && queue.length === 0 && asked.size === 0; });
+  await page.waitForFunction(() => irij.world.marks.filter(Boolean).length === irij.regions.length || !document.getElementById('wrong').hidden);
+  assert.equal(await page.locator('#wrong').textContent(), '');
   await page.screenshot({ path: 'pictures/title.png' });
 
-  // Where the page says there is only air, so that no ground is made, the card says so too.
-  const air = await page.evaluate(async () => {
-    const from = (f) => import(new URL(`src/${f}`, location.href)), { FIELD, PITCH, empty } = await from('field.js'), { COVER, cover, program, settled } = await from('gl.js');
-    const gl = document.createElement('canvas').getContext('webgl2'), N = 200, R = 30;
-    gl.getExtension('EXT_color_buffer_float');
-    const at = Array.from({ length: N }, (_, i) => [((i * 0.7548) % 1) * 9000 - 4500, ((i * 0.5698) % 1) * 7000 - 3500, ((i * 0.6180) % 1) * 9000 - 4500]), home = at.map((p) => p.map((v) => Math.floor(v / PITCH)));
-    const it = program(gl, COVER, `${FIELD} uniform vec3 at[${N}]; uniform ivec3 home[${N}]; out vec4 d; void main() { int i = int(gl_FragCoord.x); d = vec4(world(home[i], at[i]).d, 0.0, 0.0, 1.0); }`);
-    await settled(gl, [it]);
-    gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
-    const t = gl.getParameter(gl.TEXTURE_BINDING_2D);
-    gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA32F, N, 1);
-    gl.bindFramebuffer(gl.FRAMEBUFFER, gl.createFramebuffer());
-    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t, 0);
-    gl.viewport(0, 0, N, 1);
-    gl.useProgram(it.p);
-    gl.uniform3iv(it.at.home, home.flat());
-    gl.uniform3fv(it.at.at, at.flatMap((p, i) => p.map((v, k) => v - home[i][k] * PITCH)));
-    cover(gl);
-    const seen = new Float32Array(N * 4);
-    gl.readPixels(0, 0, N, 1, gl.RGBA, gl.FLOAT, seen);
-    const free = at.map((p, i) => [empty(...p, R), seen[i * 4]]);
-    return { air: free.filter(([e]) => e).length, near: free.filter(([e]) => !e).length, least: Math.min(...free.filter(([e]) => e).map(([, d]) => d)) };
-  });
-  console.log(air);
-  assert.ok(air.air > 40 && air.near > 20 && air.least > 20, 'no island stands where the page says there is none');
+  await page.locator('#play').click();
+  await page.waitForFunction(() => irij.playing);
+  await page.keyboard.down('w');
+  await page.keyboard.down('Space');
+  await page.waitForFunction(() => irij.steps > 700);
+  const hops = await page.evaluate(() => irij.kept.chain);
+  await page.keyboard.up('w');
+  await page.keyboard.up('Space');
+  assert.ok(hops > 1, `${hops} hops`);
 
-  // Let fall on the pyramid by the start, hands off.
-  const ride = await page.evaluate(async () => {
-    const { run, world, view, METRE } = irij, { still } = await import(new URL('src/body.js', location.href)), turn = () => new Promise((r) => { setTimeout(r); }), tend = world.tend.bind(world);
-    view.draw = () => {};
-    world.tend = () => {};
-    run.body.pos = [1000, 720, -800].map((v) => v * METRE);
-    let rode = 0, top = 0, waits = 0, stood = 0;
-    for (let i = 0; i < 520; i++) {
-      do { tend(run.body.pos, run.body.vel); if (world.ready(run.body.pos, run.body.vel)) break; await turn(); } while (waits++ < 200000);
-      run.step(still);
-      if (run.body.surf) rode++;
-      if (run.body.ground) stood++;
-      top = Math.max(top, Math.hypot(...run.body.vel));
-    }
-    return { rode, stood, top, at: run.body.pos.map((v) => Math.round(v / METRE)), waits };
-  });
-  console.log(ride);
-  assert.ok(ride.rode > 50 && ride.top > 2000 && ride.stood < 20, 'a face of the pyramid is a surf');
+  // Over the middle of every region, and its beacon lit.
+  for (const id of await page.evaluate(() => irij.regions.map((r) => r.id))) {
+    await page.evaluate(async (name) => {
+      const { player, world, regions } = irij, k = regions.findIndex((r) => r.id === name), { kindOf, middle, depth } = await import(new URL('src/map.js', location.href));
+      for (let i = -5; i <= 5; i++) for (let j = -5; j <= 5; j++) if (kindOf(i, j) === k) { const [x, z] = middle(i, j), b = world.marks[k].beacon; player.put([x + b[0], depth(x, z) + b[1], z + b[2]], [0, 0, 0], 0); return; }
+    }, id);
+    await page.waitForFunction((name) => irij.kept.lit.includes(name), id);
+    const n = await page.evaluate(() => irij.frames);
+    await page.waitForFunction((was) => irij.frames > was + 3, n);
+    await page.screenshot({ path: `pictures/${id}.png` });
+  }
   assert.deepEqual(wrong, []);
 } finally { await browser.close(); }

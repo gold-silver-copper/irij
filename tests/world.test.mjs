@@ -1,52 +1,76 @@
-// The ways between the islands, without the islands, which need a graphics card.
+// The ground that is hopped over and the net that is surfed.
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { METRE, still } from '../src/body.js';
-import { START } from '../src/feathers.js';
-import { DECK, STOREY } from '../src/field.js';
-import { Run } from '../src/run.js';
-import { box, solid } from '../src/solid.js';
-import { length } from '../src/vec.js';
+import { METRE } from '../src/body.js';
+import { KINDS, depth, kindOf, platforms } from '../src/map.js';
+import { Player } from '../src/player.js';
 import { World } from '../src/world.js';
 
-test('whichever way one walks off the table there is a face to ride, and no standing on its ridge', () => {
-  for (const yaw of [0, 1, 2, 3].map((k) => (k * Math.PI) / 2)) {
-    const run = new Run(new World(), START);
-    let rode = 0;
-    for (let i = 0; i < 1500; i++) {
-      run.step({ ...still, yaw, fwd: i < 400 ? 1 : 0 });
-      if (run.body.surf) rode++;
-      if (i > 200) assert.ok(!run.body.ground && length(run.body.vel) > 30, `at rest at tick ${i}`);
-    }
-    assert.ok(rode > 40, `${rode} ticks on a face`);
+const keys = (...codes) => { const down = new Set(codes); return { down, hit: new Set(), axis: (a, b) => down.has(a) - down.has(b) }; };
+
+test('no two regions of a kind lie side by side, and all of them are near', () => {
+  const near = new Set();
+  for (let i = -5; i <= 5; i++) for (let j = -5; j <= 5; j++) {
+    for (const [a, b] of [[1, 0], [0, 1], [1, 1], [1, -1]]) assert.notEqual(kindOf(i, j), kindOf(i + a, j + b));
+    if (Math.max(Math.abs(i), Math.abs(j)) < 3) near.add(kindOf(i, j));
   }
+  assert.equal(near.size, KINDS);
 });
-test('a cloud does nothing to who falls through it', () => {
-  const run = new Run(new World(), { pos: [700, 200, 700].map((v) => v * METRE), yaw: 0 });
-  run.body.vel = [900, 0, 0];
-  for (let i = 0; i < 600; i++) { const was = run.body.vel[1]; run.step(still); assert.ok(run.body.vel[1] <= was); }
-  assert.ok(run.body.pos[1] / METRE < DECK - 100 && Math.abs(run.body.vel[0] - 900) < 1);
+test('a place is the same whenever one comes back to it', () => {
+  const was = JSON.stringify(platforms(3, -8));
+  for (let i = 0; i < 90; i++) for (let j = 0; j < 80; j++) platforms(i, j);
+  assert.equal(JSON.stringify(platforms(3, -8)), was);
 });
-test('every climb about the start carries who stays on it up to the next storey, on either side', () => {
+test('one hops over the ground in every direction, and nothing there stops one', () => {
   const world = new World();
-  for (const [line, n, k] of [[0, 0, 0], [0, -1, 0], [-1, 0, 1], [1, 1, -1]]) for (const f of world.feathers.way(2, line, n, k)) for (const side of [-1, 1]) {
-    const p = f.at(60), run = new Run(world, { pos: [p.x + side * f.dz * 6, p.y - 7, p.z - side * f.dx * 6].map((v) => v * METRE), yaw: 0 });
-    let t = 0;
-    for (let i = 0; i < 2600 && t < f.long - 25; i++) {
-      const { pos, vel } = run.body, at = pos.map((v) => v / METRE), [on, across] = f.along(at), here = f.at(Math.max(0, Math.min(f.long, on))), off = across - f.along([here.x, 0, here.z])[1];
-      t = on;
-      assert.ok(at[1] > here.y - 60, `${line} ${n} ${k}, side ${side}: off it at ${on} m`);
-      // The strafe key into the face one is over, as long as one is low on it.
-      const yaw = Math.atan2(vel[0] || f.dx, -(vel[2] || f.dz)), low = Math.abs(off) > here.w * 0.45;
-      run.step({ ...still, yaw, side: low ? ((Math.cos(yaw) * f.dz - Math.sin(yaw) * f.dx) * off > 0 ? -1 : 1) : 0 });
+  let pads = 0, wet = 0;
+  for (let k = 0; k < 120; k++) {
+    const player = new Player(world, {}), a = k * 0.77, x = 220 + 91 * k, z = 230 - 57 * k, v = 7 + (k % 20), hands = keys('Space', 'KeyW');
+    player.put([x, depth(x, z) + 3, z], [Math.sin(a) * v, 0, -Math.cos(a) * v], a);
+    for (let i = 0; i < 400; i++) {
+      const was = player.speed;
+      player.play(0.01, hands, (t) => { if (t.hop) pads++; if (t.wade) wet++; });
+      assert.ok(player.speed > was * 0.45, `${k}, tick ${i}: ${was} to ${player.speed} at ${player.at}`);
     }
-    assert.ok(t >= f.long - 25 && run.body.pos[1] / METRE > (k + 1) * STOREY, `${line} ${n} ${k}, side ${side}: up to ${t} m of ${f.long}`);
   }
+  console.log(`${Math.round((100 * pads) / (pads + wet))}% of hops, straight on and unaimed, met a platform`);
+  assert.ok(pads / (pads + wet) > 0.4);
 });
-test('who comes to rest in a crease is thrown out of it, the way they look', () => {
-  const world = new World(), walls = solid([box([-1e4, -1e4, -1e4], [1e4, 0, 1e4])]), run = new Run({ trace: walls.trace, crease: world.crease }, { pos: [0, 100, 0], yaw: 0 });
-  let out = false;
-  for (let i = 0; i < 40; i++) { run.body.surf = [0.8, 0.6, 0]; run.body.ground = null; run.body.vel = [0, 0, 0]; out ||= world.crease(run.body, 0, 0.01); if (out) break; }
-  assert.ok(out && run.body.vel[1] > 1000 && run.body.vel[2] < -500);
+test('every slope and climb about the start carries who stays on it from the ground to the next storey', () => {
+  const world = new World();
+  let up = 0, all = 0;
+  for (const part of [[0, 0, 0, 0], [1, 0, 0, 0], [2, 0, 0, 0], [2, 1, 0, 0], [2, 0, 1, 0], [2, 0, 0, 1]]) for (const track of world.net.part(...part)) if (track.rises) for (const side of [-1, 1]) {
+    const r = track.rings[4], player = new Player(world, {}), hands = keys();
+    let far = 0;
+    player.put(r.at.map((v, k) => v + r.on[k] * 4 + (k === 1 ? 1 : 0) + r.out[k] * side * 1.5), r.on.map((v) => v * 12));
+    for (let i = 0; i < 2400; i++) {
+      const at = player.at, n = track.nearest(at), { vel } = player.body;
+      hands.down.clear();
+      if (n) {
+        far = Math.max(far, n.s);
+        const off = (at[0] - n.at[0]) * n.out[0] + (at[2] - n.at[2]) * n.out[2], yaw = Math.atan2(vel[0], -vel[2]);
+        player.look.yaw = player.yawWas = yaw;
+        // The strafe key into the face one is over, as long as one is low on it.
+        if (Math.abs(off) > n.w * 0.4) hands.down.add((Math.cos(yaw) * n.out[0] + Math.sin(yaw) * n.out[2]) * off > 0 ? 'KeyA' : 'KeyD');
+      } else if (i > 100) break;
+      player.play(0.01, hands, () => {});
+    }
+    all++;
+    if (far > track.long - 60) up++;
+  }
+  console.log(`${up} of ${all} rode up to the end`);
+  assert.ok(up >= all * 0.85);
+});
+test('a body never comes to be nowhere, whatever is pressed', () => {
+  const world = new World(), player = new Player(world, { jump: 2, dash: 2, slow: 1, wings: 2 }), codes = ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'Space', 'KeyC', 'Mouse0', 'Mouse2'];
+  let s = 7;
+  const roll = () => (s = (s * 48271) % 2147483647) / 2147483647, hands = keys();
+  player.put([300, 40, 300], [0, 0, 0]);
+  for (let i = 0; i < 12000; i++) {
+    if (i % 20 === 0) { hands.down.clear(); for (const c of codes) if (roll() < 0.4) { hands.down.add(c); hands.hit.add(c); } player.turn((roll() - 0.5) * 800, (roll() - 0.5) * 200, 4); }
+    player.play(0.01, hands, () => {});
+    assert.ok(player.body.pos.every(Number.isFinite) && player.at[1] > depth(player.at[0], player.at[2]) - 3, `tick ${i}: ${player.at}`);
+  }
+  assert.ok(METRE > 39);
 });

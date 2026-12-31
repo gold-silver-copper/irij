@@ -58,6 +58,17 @@ function skim(v, faces) {
   return mul(out, Math.min(1, length(v) / length(out)));
 }
 
+/** The way along the crease of faces that belong to two banks, off them by a hair; nothing if they are not two. */
+function thread(v, faces) {
+  const sides = [];
+  for (const f of faces) { const i = sides.findIndex((s) => dot(unit(s), f) > BANK); if (i < 0) sides.push(f); else sides[i] = add(sides[i], f); }
+  if (sides.length !== 2) return null;
+  const [a, b] = sides.map(unit), way = unit(cross(a, b)), up = unit(add(a, b));
+  if (!way || !up) return null;
+  const level = mul(way, dot(way, v));
+  return along(level, up, Math.max(0, ...faces.map((f) => -dot(level, f) / Math.max(dot(up, f), 0.05))) + 0.002 * length(level));
+}
+
 export class Body {
   constructor(pos) {
     /** The middle of the hull's foot. */
@@ -229,6 +240,9 @@ export class Body {
       // more facets than there are bumps, which would stop it dead.
       bank = !this.ground && faces.every((n) => dot(n, t.normal) > BANK);
       if (bank) { this.vel = skim(original, faces); if (length(this.vel) > 0) continue; }
+      // Nor both sides of a ridge, or of a gutter, at once: one goes on along it.
+      const threaded = !this.ground && faces.every((n) => n[1] > 0) && thread(original, faces);
+      if (threaded && dot(threaded, primal) > 0) { this.vel = threaded; bank = true; continue; }
       const free = faces.map((n) => slide(original, n)).find((v, i) => faces.every((n, j) => j === i || dot(v, n) >= 0));
       if (free) this.vel = free;
       else {

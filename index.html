@@ -4,25 +4,27 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>irij</title>
-<meta name="theme-color" content="#1d2026">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath fill='%231d2026' d='M0 0h16v16H0z'/%3E%3Cpath fill='%23ebb366' d='M8 3l6 10H2z'/%3E%3C/svg%3E">
+<meta name="description" content="An endless open world to bunnyhop and surf through, in the browser.">
+<meta name="theme-color" content="#0b0c10">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath fill='%230b0c10' d='M0 0h16v16H0z'/%3E%3Cpath fill='%23ffb454' d='M8 3l6 10H2z'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="style.css">
 <script type="module" src="src/main.js"></script>
 </head>
 <body>
 <canvas id="view" aria-label="The world, seen from where you are"></canvas>
-<i id="white"></i>
-<i id="ring" hidden></i>
-<output id="speed" aria-label="Speed">0</output>
+<div id="hud">
+  <div id="compass"></div>
+  <div id="where"></div>
+  <div id="say" role="status"></div>
+  <output id="speed" aria-label="Speed"></output>
+  <div id="powers"></div>
+</div>
 <main>
   <h1>irij</h1>
-  <button id="play" type="button">in</button>
-  <p id="presets" role="group" aria-label="Movement"></p>
-  <p>aim <button type="button" data-aim="-" aria-label="Slower aim">-</button> <span id="aim"></span> <button type="button" data-aim="+" aria-label="Faster aim">+</button> &nbsp; sound <button id="sound" type="button"></button></p>
-  <dl>
-    <dt>W A S D</dt><dd>move, strafe</dd><dt>Space</dt><dd>jump, held: hop</dd><dt>C</dt><dd>duck</dd>
-    <dt>Left click</dt><dd>hook</dd><dt>Right click</dt><dd>let go</dd><dt>Shift</dt><dd>zoom</dd><dt>R</dt><dd>the last ride again</dd><dt>T</dt><dd>from the start</dd>
-  </dl>
+  <p id="lit"></p>
+  <div id="go"><button id="play" type="button">Play</button><button id="anew" type="button">Put the beacons out</button></div>
+  <p id="keys"><kbd>Space</kbd> hold: hop on and on <kbd>A</kbd><kbd>D</kbd> into a ramp, and with the mouse in the air <kbd>Left mouse</kbd> hook <kbd>R</kbd> back to the last ramp <kbd>T</kbd> to the start</p>
+  <p>Aim <button type="button" data-aim="-" aria-label="Slower aim">−</button> <span id="aim"></span> <button type="button" data-aim="+" aria-label="Faster aim">+</button> &nbsp; Sound <button id="sound" type="button"></button></p>
 </main>
 <p id="wrong" role="alert" hidden></p>
 <noscript>irij needs JavaScript.</noscript>

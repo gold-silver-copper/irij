@@ -101,6 +101,11 @@ function clip({ planes, face, shell }, a, delta, mins, maxs, t) {
       return;
     }
   }
+  // A shell has no inside to be in: who is through it is held by its front, and not stopped dead.
+  if (!startOut && shell) {
+    if (t.fraction > 0 && delta[0] * planes[0] + delta[1] * planes[1] + delta[2] * planes[2] < 0) { t.fraction = 0; t.normal = normal(0); }
+    return;
+  }
   if (!startOut) {
     t.startSolid = true;
     if (!endOut) { t.allSolid = true; t.fraction = 0; }
@@ -108,8 +113,9 @@ function clip({ planes, face, shell }, a, delta, mins, maxs, t) {
   }
   if (enter < leave && enter > -1 && enter < t.fraction) {
     t.fraction = enter;
-    // Within a hair of the face where it meets the triangle, it met the face.
-    t.normal = normal(front >= 0 && frontOff + frontToward * enter > -SHAVE ? front : hit);
+    // Within a hair of the face where it meets the triangle, it met the face. A shell's edges are
+    // seams, and no walls: who meets one is turned aside by its face, which they are coming at.
+    t.normal = normal(shell ? 0 : front >= 0 && frontOff + frontToward * enter > -SHAVE ? front : hit);
   }
 }
 
