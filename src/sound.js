@@ -36,8 +36,8 @@ export class Sound {
     }
     return (this.voices[kind] = Object.assign(v, { out }));
   }
-  /** Once a frame. `region` as the map gives it, `speed` in u/s. */
-  play({ region, ...how }) {
+  /** Once a frame. `region` as the map gives it, `speed` in u/s, `awake(kind)` how far a region is woken. */
+  play({ region, awake, ...how }) {
     if (!this.on || !this.ctx) return;
     const now = this.ctx.currentTime, k = Math.min(how.speed / 3500, 1.5);
     this.band.frequency.setTargetAtTime(180 + 1500 * k + (how.surf ? 500 * k : 0), now, 0.06);
@@ -45,7 +45,7 @@ export class Sound {
     this.region = region;
     const share = { [region.kind]: 1 - region.share, [region.other]: region.share };
     for (const kind of [region.kind, region.other]) if (share[kind] > 0.01) this.voice(kind);
-    this.voices.forEach((v, i) => { const s = share[i] ?? 0; v.out.gain.setTargetAtTime(s, now, 0.4); if (s > 0.01) v.play?.(how); else v.hush?.(); });
+    this.voices.forEach((v, i) => { const s = share[i] ?? 0; v.out.gain.setTargetAtTime(s, now, 0.4); if (s > 0.01) v.play?.({ ...how, awake: awake(i) }); else v.hush?.(); });
     this.beat = this.voices[region.kind]?.beat ?? 0;
   }
   tone(f, loud, long, type = 'sine', wait = 0) {
@@ -62,7 +62,7 @@ export class Sound {
   /** The `n`-th hop in a row, on a platform of a size. */
   hop(n, size) {
     const kind = this.region?.kind ?? 0, v = this.voices[kind];
-    if (v?.hop) { v.hop(n); return; }
+    if (v?.hop) { v.hop(n, size); return; }
     const k = Math.min(n, 14), f = note(12 + CHORDS[kind][0] + SCALE[k % 5] + 12 * Math.floor(k / 5));
     this.tone(f, 0.16, 0.5, 'triangle'); if (n > 4) this.tone(f * 2, 0.05, 0.35); if (n % 4 === 0) this.tone(f / 4, 0.2, 0.4); if (size === 2) this.tone(f / 2, 0.12, 0.8);
   }

@@ -16,6 +16,8 @@ import { add, along, cross, dot, sub, unit } from './vec.js';
 export const STEEP = 1.35;
 /** How long a piece of a track is, and the boxes its pieces are filed by (m). */
 const PIECE = 5, BOX = 48;
+/** How far over a track one still belongs to it (m). */
+const OVER = 6;
 /** From one storey to the next, the lowest over the ground, how many there are, and what is left open about a crossing. */
 export const STOREY = 300, LOWEST = 46, STOREYS = 4, OPEN = 130;
 const { sin, cos, PI, floor, max, min, hypot, abs, round, sqrt } = Math;
@@ -60,7 +62,7 @@ export class Track {
     this.mid = this.lo.map((v, k) => (v + this.hi[k]) / 2);
     this.round = hypot(...sub(this.hi, this.mid));
     for (let n = 0; n < this.count; n++) {
-      const about = [...this.rings[n].ring, ...this.rings[n + 1].ring], [a, b] = [min, max].map((f) => [0, 1, 2].map((k) => floor(f(...about.map((p) => p[k])) / BOX)));
+      const about = [...this.rings[n].ring, ...this.rings[n + 1].ring], [a, b] = [[min, -OVER], [max, OVER]].map(([f, e]) => [0, 1, 2].map((k) => floor((f(...about.map((p) => p[k])) + e) / BOX)));
       for (let x = a[0]; x <= b[0]; x++) for (let y = a[1]; y <= b[1]; y++) for (let z = a[2]; z <= b[2]; z++) { const key = `${x} ${y} ${z}`; if (!this.boxes.has(key)) this.boxes.set(key, []); this.boxes.get(key).push(n); }
     }
   }
@@ -86,7 +88,7 @@ export class Track {
   }
   /** The ring nearest to a place (m) and how far off it is, or nothing if none is close. */
   nearest(p) {
-    if ([0, 1, 2].some((k) => p[k] < this.lo[k] - 4 || p[k] > this.hi[k] + 4)) return null;
+    if ([0, 1, 2].some((k) => p[k] < this.lo[k] - OVER || p[k] > this.hi[k] + OVER)) return null;
     let best = null, close = 40;
     for (const n of this.boxes.get(p.map((x) => floor(x / BOX)).join(' ')) ?? []) { const d = hypot(...sub(this.rings[n].at, p)); if (d < close) { close = d; best = this.rings[n]; } }
     return best;

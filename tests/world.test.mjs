@@ -31,6 +31,8 @@ test('one hops over the ground in every direction, and nothing there stops one',
     for (let i = 0; i < 400; i++) {
       const was = player.speed;
       player.play(0.01, hands, (t) => { if (t.hop) pads++; if (t.wade) wet++; });
+      // A slope that leads up stands on it here and there: who runs into the side of one is slowed.
+      if (player.body.surf) break;
       assert.ok(player.speed > was * 0.45, `${k}, tick ${i}: ${was} to ${player.speed} at ${player.at}`);
     }
   }
@@ -42,7 +44,7 @@ test('every slope and climb about the start carries who stays on it from the gro
   let up = 0, all = 0;
   for (const part of [[0, 0, 0, 0], [1, 0, 0, 0], [2, 0, 0, 0], [2, 1, 0, 0], [2, 0, 1, 0], [2, 0, 0, 1]]) for (const track of world.net.part(...part)) if (track.rises) for (const side of [-1, 1]) {
     const r = track.rings[4], player = new Player(world, {}), hands = keys();
-    let far = 0;
+    let far = 0, off_ = 0, trail = [];
     player.put(r.at.map((v, k) => v + r.on[k] * 4 + (k === 1 ? 1 : 0) + r.out[k] * side * 1.5), r.on.map((v) => v * 12));
     for (let i = 0; i < 2400; i++) {
       const at = player.at, n = track.nearest(at), { vel } = player.body;
@@ -53,11 +55,13 @@ test('every slope and climb about the start carries who stays on it from the gro
         player.look.yaw = player.yawWas = yaw;
         // The strafe key into the face one is over, as long as one is low on it.
         if (Math.abs(off) > n.w * 0.4) hands.down.add((Math.cos(yaw) * n.out[0] + Math.sin(yaw) * n.out[2]) * off > 0 ? 'KeyA' : 'KeyD');
-      } else if (i > 100) break;
+        off_ = 0;
+        if (i % 25 === 0) trail.push(`${n.s | 0} m: ${off.toFixed(0)} of ${n.w.toFixed(0)} aside, ${(n.at[1] - at[1]).toFixed(0)} under, ${player.speed | 0}${player.body.surf ? '*' : ''}`);
+      } else if (++off_ > 80) break;
       player.play(0.01, hands, () => {});
     }
     all++;
-    if (far > track.long - 60) up++;
+    if (far > track.long - 60) up++; else console.log(`${part} side ${side}: ${far | 0} of ${track.long | 0} m\n  ${trail.slice(-12).join('\n  ')}`);
   }
   console.log(`${up} of ${all} rode up to the end`);
   assert.ok(up >= all * 0.85);

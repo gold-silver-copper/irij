@@ -4,7 +4,6 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Body, METRE, MINS, PRESETS, still } from '../src/body.js';
 import { Hook, REST, rope } from '../src/hook.js';
-import { Run } from '../src/run.js';
 import { screw } from './screw.js';
 import { Mesh, SKIN, box, solid, triangle } from '../src/solid.js';
 import { along, basis, dot, length, sub, unit } from '../src/vec.js';
@@ -169,7 +168,7 @@ test('a throw bites the wall its arc meets, and comes back from the sky', () => 
 
 /** Set on the inner face of the first ramp, already going. */
 function mounted(world, start) {
-  const run = new Run(world, start), a = 0.5, r = 6500;
+  const run = { start, body: new Body(start.pos), step(ask) { this.body.step(world, ask, surf); } }, a = 0.5, r = 6500;
   run.body.pos = along(world.trace([Math.cos(a) * r, 200, Math.sin(a) * r], [0, -6000, 0], MINS, [16, 62, 16]).end, [0, 1, 0], 1);
   run.body.vel = [-Math.sin(a) * 700, -150, Math.cos(a) * 700];
   return run;

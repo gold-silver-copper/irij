@@ -8,6 +8,8 @@ export const plain = (id, name, hue = 0.55) => {
   const c = (l, s = 0.5, h = hue) => [0, 8, 4].map((n) => { const k = (n + h * 12) % 12; return l - s * Math.min(l, 1 - l) * Math.max(-1, Math.min(k - 3, 9 - k, 1)); });
   return {
     id, name,
+    /** Where one is set down who begins here, from the middle and over its shallows, and the way one looks: x, y, z, yaw, pitch. */
+    start: [0, 60, 210, 0, -0.08],
     /** What the far fades into; the way to the sun; eight colours the shaders have as inks[0] to inks[7], the first the region's light. */
     haze: c(0.72, 0.35), sun: [0.4, 0.35, -1], inks: [c(0.75, 1), c(0.28), c(0.4), c(0.9, 0.4), c(0.2), c(0.6, 0.6), c(0.5, 0.9, hue + 0.4), c(0.97)],
     /** What `haze` turns into as the region wakes, if it does. */
@@ -36,7 +38,9 @@ export const plain = (id, name, hue = 0.55) => {
      * Once, when the region is first come near; may be async and has to let the page breathe.
      * `meshes` by name; the `landmark` as a list of them about the middle of the region, y 0 the
      * shallows there; `tracks` and `near` what can be ridden and met there; `reach` how far out
-     * any of it goes (m, under 420); `beacon` the place to be touched.
+     * any of it goes (m, under 420); `beacon` the place to be touched. Steps to be hopped on are
+     * given by `under(p, middle)`: the platform `{ x, y, z, r, size, kind, seed }` under a place, both in
+     * the world's metres, or null.
      */
     async build() {
       const post = new Shape().loft([circle(0, -3, 0, 16, 8), circle(0, 60, 0, 11, 8), circle(0, 140, 0, 7, 8), circle(0, 168, 0, 0.1, 8)], (i) => [i / 3, i === 3 ? 1 : 0, 0, 0]);
@@ -46,7 +50,9 @@ export const plain = (id, name, hue = 0.55) => {
     },
     /** What stands about, for a square of the ground `side` wide from `x`, `z`: each `{ mesh, x, y, z, yaw, scale, seed }` in the world's metres. `r()` a die. Nothing one could be stopped by. */
     strew: (r, x, z, side) => Array.from({ length: 4 }, () => ({ mesh: 'stub', x: x + r() * side, y: -1, z: z + r() * side, yaw: r() * 6, scale: 0.6 + r(), seed: r() })),
-    /** Its music, or nothing: `play({ speed, air, surf, chain, beat })` once a frame, `hop(n)` at the n-th hop in a row, `hush()`. `out` is turned up and down from outside. */
+    /** Once a frame while one is in it, or nothing: `each({ at, vel, dt, say, store })`, metres from its middle; `say(text, seconds)` shows words, `store` is kept between visits. Four numbers of its own, `own`, reach every shader as a vec4 of that name. */
+    each: null, own: [0, 0, 0, 0],
+    /** Its music, or nothing: `play({ speed, air, surf, chain, at, awake })` once a frame, `hop(n, size)` at the n-th hop in a row, `hush()`, and `beat`, 0 to 1 on every beat. `out` is turned up and down from outside. */
     voice: null,
   };
 };

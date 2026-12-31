@@ -76,7 +76,9 @@ export class World {
   /** The platform under a place (m), or nothing. */
   under([x, y, z]) {
     for (let i = floor((x - 14) / CHUNK); i <= floor((x + 14) / CHUNK); i++) for (let j = floor((z - 14) / CHUNK); j <= floor((z + 14) / CHUNK); j++) for (const p of platforms(i, j)) if (y - p.y < 0.2 && p.y - y < 0.6 && hypot(x - p.x, z - p.z) < p.r + 0.5) return p;
-    return null;
+    // Or a step of a landmark's.
+    const at = this.mark([x, y, z]);
+    return at?.m.under?.([x, y, z], [at.x, at.y, at.z]) ?? null;
   }
   /** The light in a climb carries up who rides it, but for one who goes down it. */
   climb(body, dt) {

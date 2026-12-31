@@ -48,7 +48,8 @@ async function begin() {
 
   // Set down over the middle of the world, or where the address says.
   const from = query.get('at')?.split(',').map(Number), only = all.findIndex((r) => r.id === query.get('in'));
-  const at0 = from ?? (only > 0 ? (() => { for (let n = 1; n < 12; n++) for (let i = -n; i <= n; i++) for (let j = -n; j <= n; j++) if (kindOf(i, j) === only) { const [x, z] = middle(i, j); return [x, 60, z + 210]; } })() : [0, 60, 210]);
+  const cell = (() => { if (only > 0) for (let n = 1; n < 12; n++) for (let i = -n; i <= n; i++) for (let j = -n; j <= n; j++) if (kindOf(i, j) === only) return [i, j]; return [0, 0]; })(), [mx, mz] = middle(...cell), [sx, sy, sz, ...facing] = all[kindOf(...cell)].start ?? [0, 60, 210];
+  const at0 = from ?? [mx + sx, depth(mx, mz) + sy, mz + sz, ...facing];
   at0[1] = Math.max(at0[1], depth(at0[0], at0[2]) + 3);
   const set = () => { player.put(at0.slice(0, 3), [0, 0, 0], at0[3] ?? 0); player.look.pitch = at0[4] ?? -0.08; };
   set();
@@ -157,7 +158,9 @@ async function begin() {
       for (const b of beacons(p)) if (Math.hypot(b.at[0] - p[0], b.at[1] - p[1] - 1, b.at[2] - p[2]) < 9) light(b);
       const g = region(p[0], p[2]);
       if (g.kind !== here && g.share < 0.2) { here = g.kind; $('#where').textContent = all[here].name; $('#where').animate([{ opacity: 0 }, { opacity: 1, offset: 0.1 }, { opacity: 1, offset: 0.7 }, { opacity: 0 }], 5000); }
-      sound.play({ region: g, speed: fast, air: !player.body.ground && !player.body.surf, surf: Boolean(player.body.surf), chain: player.chain, at: p });
+      // What a region minds of its own, such as a clock.
+      if (all[g.kind].each) { const [x, z] = middle(g.i, g.j); all[g.kind].each({ at: [p[0] - x, p[1] - depth(x, z), p[2] - z], vel: player.body.vel.map((v) => v / METRE), dt, say, store: (kept.own ??= {})[all[g.kind].id] ??= {} }); }
+      sound.play({ region: g, speed: fast, air: !player.body.ground && !player.body.surf, surf: Boolean(player.body.surf), chain: player.chain, at: p, awake: (k) => woke[k] });
       kick += (Math.min(1, fast / 3200) - kick) * (1 - Math.exp(-dt * 3));
       const side = player.body.surf ? player.body.surf[0] * Math.cos(player.look.yaw) + player.body.surf[2] * Math.sin(player.look.yaw) : 0;
       roll += (side * 0.05 - roll) * (1 - Math.exp(-dt * 6));

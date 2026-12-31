@@ -18,7 +18,7 @@ const { floor, ceil, hypot, min, max, round, tan, sin, cos } = Math;
 
 /** What a region's shaders can use. */
 export const COMMON = `
-uniform vec3 eye, haze, sun; uniform vec3 inks[8]; uniform float time, beat, awake, range_; uniform vec4 feet; uniform vec4 touched[12];
+uniform vec3 eye, haze, sun; uniform vec3 inks[8]; uniform float time, beat, awake, range_; uniform vec4 feet, own; uniform vec4 touched[12];
 float hash(vec2 p) { vec3 q = fract(p.xyx * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 float noise(vec2 p) { vec2 i = floor(p), f = fract(p), u = f * f * (3.0 - 2.0 * f); return mix(mix(hash(i), hash(i + vec2(1, 0)), u.x), mix(hash(i + vec2(0, 1)), hash(i + 1.0), u.x), u.y); }
 float fbm(vec2 p) { float s = 0.0, w = 0.5; for (int i = 0; i < 4; i++) { s += w * noise(p); p = mat2(1.6, 1.2, -1.2, 1.6) * p; w *= 0.5; } return s; }
@@ -206,7 +206,7 @@ export class View {
       if (a.eye) gl.uniform3fv(a.eye, eye); if (a.haze) gl.uniform3fv(a.haze, haze); if (a.sun) gl.uniform3fv(a.sun, unit(R.sun ?? [0.3, 0.4, -1]));
       if (a.inks) gl.uniform3fv(a.inks, identity(8, (i) => R.inks[i] ?? [1, 1, 1]).flat());
       if (a.time) gl.uniform1f(a.time, this.time); if (a.beat) gl.uniform1f(a.beat, beat); if (a.awake) gl.uniform1f(a.awake, awake(kind)); if (a.range_) gl.uniform1f(a.range_, range);
-      if (a.feet) gl.uniform4f(a.feet, ...feet, 0); if (a.touched) gl.uniform4fv(a.touched, touched); if (a.view) gl.uniformMatrix4fv(a.view, false, view);
+      if (a.own) gl.uniform4fv(a.own, R.own ?? [0, 0, 0, 0]); if (a.feet) gl.uniform4f(a.feet, ...feet, 0); if (a.touched) gl.uniform4fv(a.touched, touched); if (a.view) gl.uniformMatrix4fv(a.view, false, view);
       return a;
     };
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
