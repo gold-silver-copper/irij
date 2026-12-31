@@ -247,7 +247,7 @@ export async function organs() {
     for (let i = max(FROM, floor(k) - 1); i <= min(STEPS, Math.ceil(k) + 2); i++) { const p = stair[i - FROM], up = p.y - py; if (up > -0.2 && up < 1.5 && hypot(px - p.x, pz - p.z) < p.R + 0.4) return { x: mx + p.x, y: my + p.y, z: mz + p.z, r: p.R, size: large(i) ? 2 : 1, kind: 0, seed: roll(i) }; }
     return null;
   };
-  return { meshes: { organ: mesh, small: small.mesh }, landmark, tracks, near, under, reach: 418, beacon: BEACON };
+  return { meshes: { organ: mesh, small: small.mesh }, landmark, tracks, near, under, reach: 418, beacon: BEACON, touch: 21 };
 }
 
 /** What stands and flies about: columns no higher than a step is, a gate, a gull, and the crystal. */

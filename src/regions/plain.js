@@ -38,7 +38,7 @@ export const plain = (id, name, hue = 0.55) => {
      * Once, when the region is first come near; may be async and has to let the page breathe.
      * `meshes` by name; the `landmark` as a list of them about the middle of the region, y 0 the
      * shallows there; `tracks` and `near` what can be ridden and met there; `reach` how far out
-     * any of it goes (m, under 420); `beacon` the place to be touched. Steps to be hopped on are
+     * any of it goes (m, under 420); `beacon` the place to be touched, from `touch` metres away or 9. Steps to be hopped on are
      * given by `under(p, middle)`: the platform `{ x, y, z, r, size, kind, seed }` under a place, both in
      * the world's metres, or null.
      */

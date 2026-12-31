@@ -58,7 +58,7 @@ async function begin() {
   /** Every region's beacon that is near enough to matter, by where its light stands. */
   const beacons = (eye) => {
     const g = region(eye[0], eye[2]), out = [];
-    for (let i = g.i - 3; i <= g.i + 3; i++) for (let j = g.j - 3; j <= g.j + 3; j++) { const k = kindOf(i, j), b = world.marks[k]?.beacon; if (!b) continue; const [x, z] = middle(i, j); out.push({ kind: k, lit: kept.lit.includes(all[k].id), colour: all[k].inks[0], at: [x + b[0], depth(x, z) + b[1], z + b[2]] }); }
+    for (let i = g.i - 3; i <= g.i + 3; i++) for (let j = g.j - 3; j <= g.j + 3; j++) { const k = kindOf(i, j), m = world.marks[k], b = m?.beacon; if (!b) continue; const [x, z] = middle(i, j); out.push({ kind: k, touch: m.touch ?? 9, lit: kept.lit.includes(all[k].id), colour: all[k].inks[0], at: [x + b[0], depth(x, z) + b[1], z + b[2]] }); }
     return out;
   };
   function light(b) {
@@ -155,7 +155,7 @@ async function begin() {
       hit.clear();
       const p = player.at, fast = Math.hypot(...player.body.vel);
       if (Math.round(player.speed) > kept.top) kept.top = Math.round(player.speed);
-      for (const b of beacons(p)) if (Math.hypot(b.at[0] - p[0], b.at[1] - p[1] - 1, b.at[2] - p[2]) < 9) light(b);
+      for (const b of beacons(p)) if (Math.hypot(b.at[0] - p[0], b.at[1] - p[1] - 1, b.at[2] - p[2]) < b.touch) light(b);
       const g = region(p[0], p[2]);
       if (g.kind !== here && g.share < 0.2) { here = g.kind; $('#where').textContent = all[here].name; $('#where').animate([{ opacity: 0 }, { opacity: 1, offset: 0.1 }, { opacity: 1, offset: 0.7 }, { opacity: 0 }], 5000); }
       // What a region minds of its own, such as a clock.
