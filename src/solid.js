@@ -63,8 +63,9 @@ export function sweep(pieces, a, delta, mins, maxs) {
 
 /** Source's CM_ClipBoxToBrush, with what a surface of many small facets needs. */
 function clip({ planes, face, shell }, a, delta, mins, maxs, t) {
-  if (shell && delta[0] * planes[0] + delta[1] * planes[1] + delta[2] * planes[2] > 0) return;
   const far = Math.sqrt(dot(delta, delta)), slack = SLACK * far, graze = GRAZE * far;
+  // Who goes off a shell's face or along it does not meet it, nor its edges: those would hold them for good.
+  if (shell && far && delta[0] * planes[0] + delta[1] * planes[1] + delta[2] * planes[2] >= -slack) return;
   let enter = -1, leave = 1, last = -1, hit = -1, startOut = false, endOut = false;
   // The face the hull is a hair behind, and the one it comes at from in front.
   let shallow = -1, shallowOff = 0, shallowToward = 0, front = -1, frontOff = 0, frontToward = 0;
