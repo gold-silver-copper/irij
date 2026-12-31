@@ -29,9 +29,16 @@ export const clamp = (x, lo = 0, hi = 1) => Math.min(hi, Math.max(lo, x));
 export const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a)); return t * t * (3 - 2 * t); };
 
 const { sin, floor, hypot, abs } = Math;
+const swell = (x, z) => 9 * sin(x / 170 + 0.4) * sin(z / 190 + 1.1) + 5 * sin(x / 83 + z / 97);
+/** How far round a region's middle the shallows are level, for what stands there, and from where on they are not (m). */
+const LEVEL = 430, SWELLS = 620;
 /** How high the shallows lie. The same in GLSL as `depths`. */
-export const depth = (x, z) => 9 * sin(x / 170 + 0.4) * sin(z / 190 + 1.1) + 5 * sin(x / 83 + z / 97);
-export const DEPTHS = 'float depths(vec2 p) { return 9.0 * sin(p.x / 170.0 + 0.4) * sin(p.y / 190.0 + 1.1) + 5.0 * sin(p.x / 83.0 + p.y / 97.0); }';
+export function depth(x, z) {
+  const a = floor(x / CELL + 0.5) * CELL, b = floor(z / CELL + 0.5) * CELL, d = hypot(x - a, z - b);
+  return d >= SWELLS ? swell(x, z) : d <= LEVEL ? swell(a, b) : swell(a, b) + (swell(x, z) - swell(a, b)) * smooth(LEVEL, SWELLS, d);
+}
+export const DEPTHS = `float swell(vec2 p) { return 9.0 * sin(p.x / 170.0 + 0.4) * sin(p.y / 190.0 + 1.1) + 5.0 * sin(p.x / 83.0 + p.y / 97.0); }
+float depths(vec2 p) { vec2 c = floor(p / ${CELL}.0 + 0.5) * ${CELL}.0; float d = distance(p, c); return d >= ${SWELLS}.0 ? swell(p) : mix(swell(c), swell(p), smoothstep(${LEVEL}.0, ${SWELLS}.0, d)); }`;
 
 /** How many kinds of region there are. No two of one kind are neighbours, not even by a corner. */
 export const KINDS = 11;

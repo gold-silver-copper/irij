@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { METRE } from '../src/body.js';
-import { KINDS, depth, kindOf, platforms } from '../src/map.js';
+import { KINDS, depth, kindOf, middle, platforms } from '../src/map.js';
 import { Player } from '../src/player.js';
 import { Track, gutter } from '../src/ramps.js';
 import { World } from '../src/world.js';
@@ -17,6 +17,13 @@ test('no two regions of a kind lie side by side, and all of them are near', () =
     if (Math.max(Math.abs(i), Math.abs(j)) < 3) near.add(kindOf(i, j));
   }
   assert.equal(near.size, KINDS);
+});
+test('the shallows are level round every landmark, and go on without a step', () => {
+  for (const [i, j] of [[0, 0], [3, -2], [-5, 4]]) {
+    const [x, z] = middle(i, j), y = depth(x, z);
+    for (let a = 0; a < 6.3; a += 0.3) assert.ok(Math.abs(depth(x + 425 * Math.cos(a), z + 425 * Math.sin(a)) - y) < 1e-9);
+  }
+  for (let k = 0; k < 20000; k++) { const x = k * 0.7 - 6000, z = k * 0.31 - 2500; assert.ok(Math.abs(depth(x + 0.7, z + 0.31) - depth(x, z)) < 0.35, `${x} ${z}`); }
 });
 test('a place is the same whenever one comes back to it', () => {
   const was = JSON.stringify(platforms(3, -8));
