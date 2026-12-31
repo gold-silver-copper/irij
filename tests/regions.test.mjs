@@ -3,6 +3,7 @@
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { METRE } from '../src/body.js';
 import { CLEAR, KINDS, depth, kindOf, middle } from '../src/map.js';
 import { Player } from '../src/player.js';
 import { regions } from '../src/regions/index.js';
@@ -33,10 +34,15 @@ test('no ride of a landmark runs into the net that hangs over it', () => {
     for (const [i, j] of cells.slice(0, 12)) {
       const [x, z] = middle(i, j), y = depth(x, z), tracks = [...net.about([x, y + 200, z], 420)].flatMap((p) => net.part(...p));
       built[k].tracks.forEach((ride, n) => { for (const g of ride.rings) {
-        // Three metres over the middle of the ride's face: where who rides it is.
+        // Three metres over the middle of the ride's face: where who rides it is, with room about them.
         const p = g.at.map((v, c) => v + g.up[c] * 3 + [x, y, z][c]), near = [];
-        for (const t of tracks) t.near(p.map((v) => v - 1.2), p.map((v) => v + 1.2), near);
-        if (near.length) { (bad[`${r.id}, ride ${n}`] ??= new Set()).add(`${i} ${j}`); break; }
+        for (const t of tracks) t.near(p.map((v) => v - 2.5), p.map((v) => v + 2.5), near);
+        // A track gives all it has in the boxes about: only what reaches here is in the way.
+        if (near.some((q) => [0, 1, 2].every((c) => q.min[c] / METRE < p[c] + 2.5 && q.max[c] / METRE > p[c] - 2.5))) {
+          console.log(`${r.id}, ride ${n}, ${Math.round(g.s)} m on, at ${p.map(Math.round)}`);
+          (bad[`${r.id}, ride ${n}`] ??= new Set()).add(`${i} ${j}`);
+          break;
+        }
       } });
     }
   });
