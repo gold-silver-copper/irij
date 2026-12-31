@@ -1,21 +1,27 @@
-* { box-sizing: border-box; }
-html, body { margin: 0; height: 100%; overflow: hidden; background: #1d2026; color: #ece6da; font: 15px/1.7 ui-monospace, 'DejaVu Sans Mono', monospace; }
+* { box-sizing: border-box; margin: 0; }
+html, body { height: 100%; overflow: hidden; background: #0b0c10; color: #fff; font: 16px/1.5 system-ui, sans-serif; }
+[hidden] { display: none !important; }
 #view { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
-#white { position: fixed; inset: 0; background: #ffe9d2; opacity: 0; pointer-events: none; }
-#speed { position: fixed; left: 0; right: 0; bottom: 5vh; text-align: center; font-size: 20px; text-shadow: 0 1px 3px #0009; }
-#ring { position: fixed; left: 50%; top: 50%; width: 9px; height: 9px; transform: translate(-50%, -50%); border: 1px solid #fff; border-radius: 50%; }
-#ring.short { width: 17px; height: 17px; border-color: #ebb366; }
-main { position: fixed; left: clamp(20px, 8vw, 120px); top: 50%; transform: translateY(-50%); text-shadow: 0 1px 4px #000a; }
-h1 { margin: 0; font-size: clamp(38px, 8vw, 96px); font-weight: 400; line-height: 1; letter-spacing: -.06em; }
-button { padding: 0 4px; border: 0; background: none; color: inherit; font: inherit; text-shadow: inherit; cursor: pointer; }
-button:is(:hover, :focus-visible), button[aria-pressed='true'] { color: #ebb366; }
-button:focus-visible { outline: 1px solid; }
-#play { margin: 10px 0 18px; font-size: 40px; line-height: 1.2; }
-#presets button { margin-right: 14px; }
-p { margin: 0 0 6px; }
-dl { display: grid; grid-template-columns: max-content 1fr; gap: 0 20px; margin: 22px 0 0; opacity: .8; }
-dd { margin: 0; }
-#wrong { position: fixed; inset: auto 20px 20px; color: #ff9d7a; }
+#hud { position: fixed; inset: 0; overflow: hidden; pointer-events: none; text-shadow: 0 1px 6px #000a, 0 0 2px #0008; font-weight: 700; font-variant-numeric: tabular-nums; }
+#compass { position: absolute; left: 50%; top: 2.4vmin; width: min(80vw, 900px); height: 2em; transform: translateX(-50%); font-size: clamp(12px, 1.8vmin, 17px); }
+#compass i { position: absolute; transform: translateX(-50%); white-space: nowrap; font-style: normal; }
+#compass i::before { content: ''; display: block; width: 0; margin: 0 auto 3px; border: 5px solid #0000; border-top: 8px solid currentColor; border-bottom: 0; }
+#where { position: absolute; left: 0; right: 0; top: 13vmin; text-align: center; font-size: clamp(34px, 8vmin, 96px); line-height: 1; letter-spacing: -.045em; opacity: 0; }
+#say { position: absolute; left: 0; right: 0; bottom: 19vmin; text-align: center; font-size: clamp(16px, 2.6vmin, 27px); font-weight: 600; white-space: pre-line; }
+#speed { position: absolute; left: 0; right: 0; bottom: 3vmin; text-align: center; font-size: clamp(20px, 3.4vmin, 36px); }
+#powers { position: absolute; right: 2.6vmin; bottom: 3vmin; text-align: right; font-size: clamp(13px, 1.9vmin, 18px); font-weight: 600; }
+#powers b { font-size: 1.5em; }
+main { position: fixed; inset: 0; display: flex; flex-direction: column; justify-content: end; align-items: start; gap: 14px; padding: clamp(18px, 5vmin, 60px); overflow: auto; background: linear-gradient(#0000 30%, #000a 85%); text-shadow: 0 1px 10px #0009; }
+main > :first-child { margin-top: auto; }
+h1 { font-size: clamp(70px, 20vmin, 230px); line-height: .8; letter-spacing: -.065em; }
+button { padding: 0 6px; border: 0; background: none; color: inherit; font: inherit; font-weight: 700; cursor: pointer; }
+button:focus-visible { outline: 3px solid #ffb454; outline-offset: 3px; border-radius: 6px; }
+#go { display: flex; flex-wrap: wrap; gap: 10px; }
+#play { padding: 13px 34px; border-radius: 99px; background: #ffb454; color: #1a1006; font-size: 20px; text-shadow: none; }
+#anew { padding: 13px 22px; border-radius: 99px; background: #fff2; }
+kbd { display: inline-block; padding: .28em .5em; margin: 0 .25em; border: 1px solid; border-radius: 5px; font: 600 .82em/1 ui-monospace, monospace; text-shadow: none; }
+#keys { font-size: 15px; }
+#wrong { position: fixed; left: 12px; right: 12px; bottom: 12px; color: #ff9d8a; white-space: pre-wrap; }
 .playing { cursor: none; }
 .playing main { display: none; }
-body:not(.playing) :is(#speed, #ring) { display: none; }
+body:not(.playing) #hud, body:not(.there) main { display: none; }
