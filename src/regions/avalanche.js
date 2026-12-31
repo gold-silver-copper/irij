@@ -3,8 +3,9 @@
 // Blue and white, and one warm colour, which is the light that carries one.
 
 import { CHUNK, depth, middle, platforms, region } from '../map.js';
-import { met, mountain, rides, skin } from './avalanche-mountain.js';
+import { met, mountain, rides, shelf, skin } from './avalanche-mountain.js';
 import { voice } from './avalanche-voice.js';
+import { met as holds } from './hook-met.js';
 import { Shape, circle } from './tools.js';
 
 const { sin, cos, PI, hypot, floor, abs } = Math;
@@ -98,6 +99,8 @@ const PAD = `vec3 pad(vec3 p, vec3 n, vec3 d, vec2 q, float rim, float size, flo
 
 const RAMP = `vec3 ramp(vec3 p, vec3 n, vec3 d, float across, float s, float lip, float kind, float under, float rises, float t) {
   float f = pow(1.0 - abs(dot(d, n)), 3.0), fine = max(fwidth(s), fwidth(across)), whole = across + lip; vec2 u = vec2(s, across);
+  // The glacier's wall from without: thick clear ice, and light that wanders in it.
+  if (under < 0.5 && kind > 0.5 && kind < 1.5 && n.y < -0.03) { float k = noise(vec2(s * 0.16, across * 0.10)), pipes = noise(vec2(s * 0.62, across * 0.06)), deep = across / max(whole, 0.1), glow = 0.35 + 0.65 * noise(vec2(s * 0.022 - time * 0.12, 3.0)); vec2 bent = u + (vec2(noise(u * 0.35), noise(u * 0.35 + 40.0)) - 0.5) * 2.6; vec3 c = mix(vec3(0.07, 0.27, 0.60), vec3(0.34, 0.72, 0.97), 0.25 * k + 0.55 * deep * deep + 0.25 * pipes); c += vec3(0.16, 0.46, 0.52) * glow * exp(-pow((deep - 0.45) * 2.6, 2.0)) * (0.55 + 0.7 * pipes); c = mix(c, vec3(0.82, 0.97, 1.0), crack(bent * 0.095, 0.012, fine * 0.095) * 0.7); return mix(c, vec3(0.90, 0.97, 1.0), smoothstep(2.2 + 2.6 * pipes, 0.6, lip)) + haze * f * 0.2; }
   // A wall seen from without is a frozen fall, as dim as an under side.
   if (under > 0.5 || (kind < 1.5 && n.y < -0.03)) { float pipes = noise(vec2(s * 0.55, across * 0.05)) * 0.6 + noise(vec2(s * 1.7, across * 0.12)) * 0.4 * smoothstep(1.2, 0.3, fine), k = smoothstep(0.30, 0.75, pipes); return mix(vec3(0.035, 0.10, 0.27), vec3(0.17, 0.42, 0.72), k * k) * (0.8 + 0.4 * max(0.0, dot(n, MOON))) + vec3(0.75, 0.90, 1.0) * smoothstep(3.5 + 5.0 * pipes, 0.3, lip) * 0.55 + haze * f * 0.25 + GOLD * rises * 0.10; }
   float glass = kind > 1.5 ? 1.0 : 0.0, depth_ = smoothstep(0.0, 0.95, across / max(whole, 0.1));
@@ -114,18 +117,24 @@ const RAMP = `vec3 ramp(vec3 p, vec3 n, vec3 d, float across, float s, float lip
 }`;
 
 const SOLID = `vec3 solid(vec3 p, vec3 n, vec3 d, vec4 paint, float seed, float t) {
+  // A block of the shelf: snow on top, and light in the ice of its sides.
+  if (paint.z > 3.5) { if (n.y > 0.8) { float k = noise(p.xz * 0.5); return lit_(n, vec3(0.27, 0.42, 0.78), vec3(0.90, 0.96, 1.0)) * (0.94 + 0.08 * k); } float k = noise(vec2((p.x - p.z) * 0.5, p.y * 0.9)), y = clamp(paint.x, 0.0, 1.0); return lit_(n, vec3(0.05, 0.24, 0.52), vec3(0.40, 0.76, 0.98)) * (0.75 + 0.45 * k) + vec3(0.10, 0.34, 0.44) * smoothstep(0.35, 0.95, y) + vec3(0.7, 0.9, 1.0) * edge(y - 0.955) * 0.5; }
   if (paint.z > 2.5) return lit_(n, vec3(0.12, 0.21, 0.46), vec3(0.74, 0.86, 1.0));
   if (paint.z > 1.5) { float f = pow(1.0 - abs(dot(d, n)), 3.0), k = noise(vec2(p.x + p.z, p.y * 0.3) * 0.7); return lit_(n, vec3(0.04, 0.17, 0.40), vec3(0.42, 0.80, 1.0)) * (0.75 + 0.5 * k) + haze * (0.08 + 0.55 * f) + vec3(0.4, 0.75, 0.9) * smoothstep(0.8, 1.0, paint.x) * 0.35; }
   if (paint.z > 0.5) { float s = paint.y * smoothstep(-0.2, 0.5, abs(n.y)); return lit_(n, mix(vec3(0.015, 0.04, 0.12), vec3(0.10, 0.18, 0.40), s), mix(vec3(0.05, 0.12, 0.26), vec3(0.72, 0.84, 1.0), s)); }
-  // The mountain: snow where it can lie, bare blue ice where it is steep, and the same ledges at three sizes.
-  float big = noise(p.xz * 0.035), mid = noise(p.xz * 0.16 + p.y * 0.1), near = t < 260.0 ? noise(p.xz * 0.9 + p.y * 0.7) : 0.5, ledge = 0.0, w = 0.5, g = 1.0 / 26.0;
-  for (int i = 0; i < 3; i++) { float y = p.y + (big - 0.5) * 22.0 * w, fw = fwidth(y) * g; ledge += w * (abs(fract(y * g) - 0.5) * 2.0 - 0.5) * smoothstep(0.7, 0.2, fw); g *= 2.7; w *= 0.55; }
-  float bare = smoothstep(0.60, 0.42, n.y + (mid - 0.5) * 0.22 + ledge * 0.16 + (near - 0.5) * 0.10), k = clamp(0.35 + 0.65 * paint.x + ledge * 0.25 + (near - 0.5) * 0.20, 0.0, 1.0);
-  vec3 dark = mix(vec3(0.27, 0.42, 0.76), vec3(0.05, 0.17, 0.44), bare), light = mix(vec3(0.88, 0.95, 1.0), vec3(0.30, 0.62, 0.95), bare);
-  dark = mix(dark, vec3(0.05, 0.22, 0.50), paint.y * 0.7); light = mix(light, vec3(0.50, 0.80, 0.98), paint.y * 0.6);
-  vec3 c = lit_(n, dark, light) * (0.62 + 0.5 * k); c += vec3(0.30, 0.42, 0.62) * pow(1.0 - abs(dot(d, n)), 4.0) * smoothstep(-0.3, 0.6, dot(d, MOON)); c += haze * bare * pow(1.0 - abs(dot(d, n)), 3.0) * 0.35; if (t < 120.0) c += vec3(0.6, 0.75, 0.9) * step(0.985, hash(floor(p.xz * 7.0) + floor(p.y * 7.0))) * (1.0 - bare) * (1.0 - t / 120.0) * 0.5;
+  // The mountain: clean planes. Snow lies where it is flat enough and on the side the wind comes from, with a sharp
+  // edge; the rest is rock and ice, broken into facets that are broken into smaller ones.
+  vec2 h = normalize(n.xz + 1e-4); float u = dot(p.xz, vec2(-h.y, h.x)), steep = 1.0 - smoothstep(0.80, 0.90, n.y), tone = 0.0, w = 1.0, g = 1.0 / 34.0; vec3 m = n;
+  for (int i = 0; i < 2; i++) { vec2 q = vec2(u + p.y * 0.35, p.y * 0.8 - u * 0.22) * g; float row = floor(q.y), of = hash(vec2(row, g * 90.0)); q.x = q.x * (0.55 + 0.75 * of) + of * 17.0 + fract(q.y) * (hash(vec2(row, 5.0)) - 0.5) * 1.3; vec2 id = floor(q), e = fract(q); if (hash(id + 11.0) > 0.35 && e.x + (hash(id + 3.0) > 0.5 ? e.y : 1.0 - e.y) > 1.0) id += 0.37; float fine = smoothstep(0.8, 0.25, max(fwidth(q.x), fwidth(q.y))), a = hash(id), b = hash(id + 37.0); tone += (a - 0.5) * w * fine; m += (vec3(-h.y, 0.0, h.x) * (a - 0.5) + vec3(0.0, b - 0.5, 0.0) * 0.6) * w * 0.75 * fine * steep; g *= 3.1; w *= 0.6; }
+  m = normalize(m); float big = noise(p.xz * 0.021 + 3.0), mid = noise(p.xz * 0.10 + p.y * 0.05), lie = n.y - 0.13 * h.x * (1.0 - n.y) * 3.0 + (big - 0.5) * 0.17 + (mid - 0.5) * 0.05 + tone * 0.035;
+  // Down the bare walls it lies in the chutes only.
+  float chute = noise(vec2(u * 0.075, p.y * 0.012 + big)) + 0.35 * noise(vec2(u * 0.24, p.y * 0.03)), snow = max(edge(lie - 0.60), edge(chute - 1.04) * step(0.36, n.y));
+  float blue = smoothstep(0.45, 0.55, noise(p.xz * 0.012 + 9.0)); vec3 dark = mix(vec3(0.026, 0.045, 0.125), vec3(0.018, 0.085, 0.270), blue), light = mix(vec3(0.150, 0.215, 0.400), vec3(0.120, 0.360, 0.700), blue);
+  dark = mix(dark, vec3(0.05, 0.24, 0.54), paint.y * 0.8 * (1.0 - snow)); light = mix(light, vec3(0.45, 0.80, 1.0), paint.y * 0.7 * (1.0 - snow));
+  vec3 c = mix(lit_(m, dark, light) * (1.0 + tone * 0.55), lit_(n, vec3(0.27, 0.42, 0.78), vec3(0.93, 0.97, 1.0)), snow) * (0.72 + 0.36 * paint.x);
+  c += vec3(0.25, 0.36, 0.56) * pow(1.0 - abs(dot(d, m)), 4.0) * smoothstep(-0.3, 0.6, dot(d, MOON)); if (t < 120.0) c += vec3(0.6, 0.75, 0.9) * step(0.985, hash(floor(p.xz * 7.0) + floor(p.y * 7.0))) * snow * (1.0 - t / 120.0) * 0.5;
   // Awake, the snow comes down all its sides at once.
-  if (awake > 0.0) { vec2 h = normalize(n.xz + 1e-4); float u = dot(p.xz, vec2(-h.y, h.x)), run = noise(vec2(u * 0.10, p.y * 0.022 + time * 0.75)) * 0.65 + noise(vec2(u * 0.34, p.y * 0.06 + time * 1.7)) * 0.35; c = mix(c, vec3(0.86, 0.96, 1.0) + vec3(-0.10, 0.03, 0.0) * run, awake * smoothstep(0.50, 0.66, run) * smoothstep(0.97, 0.80, n.y) * 0.85); }
+  if (awake > 0.0) { float run = noise(vec2(u * 0.10, p.y * 0.022 + time * 0.75)) * 0.65 + noise(vec2(u * 0.34, p.y * 0.06 + time * 1.7)) * 0.35; c = mix(c, vec3(0.86, 0.96, 1.0) + vec3(-0.10, 0.03, 0.0) * run, awake * smoothstep(0.50, 0.66, run) * smoothstep(0.97, 0.80, n.y) * 0.85); }
   return c;
 }`;
 
@@ -140,13 +149,17 @@ export default {
     let from = performance.now();
     const rest = async () => { if (performance.now() - from > 5) { await new Promise((r) => { setTimeout(r); }); from = performance.now(); } };
     const ride = await rides(rest); await rest();
-    const m = await mountain(ride, rest), mesh = await skin(m, rest), landmark = [{ mesh: 'mountain', x: 0, y: 0, z: 0 }];
+    const m = await mountain(ride, rest), mesh = await skin(m, rest), blocks = await shelf(m, ride, rest), ledge = new Shape(), landmark = [{ mesh: 'mountain', x: 0, y: 0, z: 0 }, { mesh: 'shelf', x: 0, y: 0, z: 0 }];
+    for (const [i, t] of blocks.entries()) { if (i % 200 === 0) await rest(); ledge.tri(...t, t.map((q) => [q[1] < -5 ? 0 : 1, 0, 4, 0])); }
     // Pines on its lower sides, ice under what hangs in the air, and about the mouths of the tube.
-    for (let i = 0; i < 900 && landmark.length < 330; i++) { if (i % 10 === 0) await rest(); const a = i * 2.39996, r = 140 + 255 * ((i * 0.618034) % 1), x = cos(a) * r, z = sin(a) * r, y = m.height(x, z), slope = hypot(m.height(x + 4, z) - m.height(x - 4, z), m.height(x, z + 4) - m.height(x, z - 4)) / 8; if (y < 3 || y > 120 || slope > 0.95 || ride.tracks.some((t) => t.rings.some((q, n) => n % 3 === 0 && abs(q.at[0] - x) < 28 && hypot(q.at[0] - x, q.at[2] - z) < 28))) continue; landmark.push({ mesh: 'pine', x, y: y - 0.8, z, scale: 9 + 9 * ((i * 0.37) % 1), yaw: i, seed: (i * 0.71) % 1 }); }
-    for (const t of ride.tracks) for (let i = 6; i < t.count - 4; i += 13) { const q = t.rings[i], y = m.height(q.at[0], q.at[2]), gap = q.at[1] - 5 - Math.max(y, -8); if (gap > 9) landmark.push({ mesh: 'pillar', x: q.at[0], y: Math.max(y, -8) - 3, z: q.at[2], scale: gap + 4, yaw: i, seed: 0.5 }); }
+    for (let i = 0; i < 900 && landmark.length < 50; i++) { if (i % 10 === 0) await rest(); const a = i * 2.39996, r = 140 + 255 * ((i * 0.618034) % 1), x = cos(a) * r, z = sin(a) * r, y = m.height(x, z), slope = hypot(m.height(x + 4, z) - m.height(x - 4, z), m.height(x, z + 4) - m.height(x, z - 4)) / 8; if (y < 5 || y > 90 || slope > 0.62 || ride.tracks.some((t) => t.rings.some((q, n) => n % 3 === 0 && abs(q.at[0] - x) < 28 && hypot(q.at[0] - x, q.at[2] - z) < 28))) continue; landmark.push({ mesh: 'pine', x, y: y - 0.8, z, scale: 9 + 9 * ((i * 0.37) % 1), yaw: i, seed: (i * 0.71) % 1 }); }
+    for (let i = 0; i < blocks.length; i += 16) { const [a, b, c] = blocks[i], k = (i * 0.618034) % 1, top = a[1]; if (top > 2.2 && k < 0.22) for (let n = 0; n < 1 + 9 * k; n++) { const u = (n * 0.37 + k) % 0.6 + 0.15, v = (1 - u) * ((n * 0.71 + k) % 1); landmark.push({ mesh: 'pine', x: a[0] + (b[0] - a[0]) * u + (c[0] - a[0]) * v, y: top - 0.9, z: a[2] + (b[2] - a[2]) * u + (c[2] - a[2]) * v, scale: 6 + 8 * ((k * 7 + n * 0.3) % 1), yaw: i + n, seed: k }); } }
+    // Ice hangs from what goes through the air.
+    for (const t of ride.tracks) for (let i = 5; i < t.count - 4; i += 3) { const q = t.rings[i], k = (i * 0.618034) % 1, y = Math.max(m.height(q.at[0], q.at[2]), 0), gap = q.at[1] - y; if (gap > 9) landmark.push({ mesh: 'icicle', x: q.at[0] + q.out[0] * (k - 0.5) * 3, y: q.at[1] + 0.6, z: q.at[2] + q.out[2] * (k - 0.5) * 3, scale: Math.min(gap - 3, 6 + 26 * k ** 3), yaw: i, seed: k }); }
+    const rock = met(m), block = await holds(blocks, rest);
     // High on the outer wall, where only who is fast comes by.
     const heart = ride.pipe.rings.find((q) => q.s > ride.pipe.long * 0.6);
-    return { meshes: { mountain: mesh, pine: pine().mesh, crystal: crystal().mesh, islet: islet().mesh, pillar: new Shape().loft([circle(0, 0, 0, 0.16, 7), circle(0, 0.3, 0, 0.07, 7, 0.3), circle(0, 0.72, 0, 0.06, 7, 0.6), circle(0, 1, 0, 0.14, 7, 0.9)], (i) => [i / 3, 0, 2, 0]).mesh }, landmark, tracks: ride.tracks, near: met(m), reach: 419, beacon: [heart.at[0] + heart.out[0] * 8, heart.at[1] + 15, heart.at[2] + heart.out[2] * 8] };
+    return { meshes: { mountain: mesh, shelf: ledge.mesh, pine: pine().mesh, crystal: crystal().mesh, islet: islet().mesh, icicle: new Shape().loft([circle(0, -1, 0, 0.004, 5), circle(0, -0.45, 0, 0.055, 5, 0.3), circle(0, 0, 0, 0.13, 5, 0.6)], (i) => [i / 2, 0, 2, 0]).mesh }, landmark, tracks: ride.tracks, near: (lo, hi, out) => { rock(lo, hi, out); block(lo, hi, out); }, reach: 419, beacon: [heart.at[0] + heart.out[0] * 8, heart.at[1] + 15, heart.at[2] + heart.out[2] * 8] };
   },
   strew: (r, x, z, side) => {
     const out = [], put = (o) => { const g = region(o.x, o.z), [p, q] = middle(g.i, g.j); if (hypot(o.x - p, o.z - q) > 405) out.push({ ...o, y: o.y + depth(o.x, o.z) }); };

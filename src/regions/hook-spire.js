@@ -2,9 +2,7 @@
 // ledge, as those have; two lifts up its flank, the bank that goes round it all
 // the way down and faces it, and a flight of roofs from tower to tower.
 
-import { METRE } from '../body.js';
 import { STEEP, Track, ridge } from '../ramps.js';
-import { triangle } from '../solid.js';
 import { cross, sub, unit } from '../vec.js';
 
 const { sin, cos, PI, hypot, max, min, floor, exp, round } = Math;
@@ -15,6 +13,8 @@ const mix = (a, b, t) => a + (b - a) * t, clamp = (x, a = 0, b = 1) => min(b, ma
 class Shell extends Track { faces(n) { return super.faces(n).filter((f) => !f.under); } }
 const trough = (i, o, wall, back = wall) => [[-i - back * 0.28, STEEP * i + back], [-i, STEEP * i], [0, 0], [o, STEEP * o], [o + wall * 0.28, STEEP * o + wall]];
 const about = (a, turn, r, y) => (t) => { const q = a + turn * t; return { at: [cos(q) * r(t), y(t), sin(q) * r(t)], out: [cos(q), 0, sin(q)] }; };
+/** The same with its profile square to the way, for a line that also comes in or goes out fast. */
+const square = (path) => (t) => { const h = t < 0.5 ? 1e-4 : -1e-4, p = path(t), d = sub(path(t + h).at, p.at).map((c) => c * Math.sign(h)), out = unit([d[2], 0, -d[0]]); return { at: p.at, out: out[0] * p.out[0] + out[2] * p.out[2] < 0 ? out.map((c) => -c) : out }; };
 
 /** The tiers: from, to, how wide below and above. On the last stands the belfry, and on that the point. */
 export const TIERS = [[-26, 92, 126, 116], [92, 176, 90, 84], [176, 246, 62, 57], [246, 300, 39, 36]], BELFRY = [300, 340, 27], POINT = 380;
@@ -22,10 +22,10 @@ export const HEART = [0, 321, 0];
 
 const TOP = 152, LEAP = 92, FAR = hypot(TOP, LEAP), ASIDE = Math.atan(LEAP / TOP), HIGH = 238;
 export async function rides(rest) {
-  const from = 0.35, wide = (s, left) => smooth(-6, 60, min(s, left));
+  const from = 0.35;
   const eased = (u) => { const k = 0.22, q = 1 / (1 - k); return u < k ? (q * u * u) / (2 * k) : u < 1 - k ? q * (u - k / 2) : 1 - (q * (1 - u) ** 2) / (2 * k); };
-  // In low from the ground, then up round the wall.
-  const lift = (a) => new Shell({ rises: true, path: about(a - ASIDE - 7.1, 7.1, (t) => TOP + 244 * max(0, 1 - t / 0.40) ** 1.8, (t) => 3 + 20 * smooth(0, 0.4, t) + (HIGH - 23) * eased(clamp((t - 0.24) / 0.76))), profile: (s, left) => trough(4.5, 12.5, 9 * wide(s, left + 60) + 0.5, 0.4) });
+  // In low from the ground through a plain gutter; only where it goes up round the wall does it need a high side, that would fling a slow one out.
+  const lift = (a) => new Shell({ rises: true, path: square(about(a - ASIDE - 7.1, 7.1, (t) => TOP + 244 * max(0, 1 - t / 0.40) ** 1.8, (t) => 3 + 20 * smooth(0, 0.4, t) + (HIGH - 23) * eased(clamp((t - 0.24) / 0.76)))), profile: (s) => { const k = smooth(380, 560, s); return trough(mix(12, 5, k), mix(15, 12.5, k), 9 * k + 0.5, 0.4); } });
   const off = (a, far, tau) => FAR + (FAR * LEAP / TOP) * tau * (1 - exp(-a / tau)) + far * a, turn = 1.16 * PI;
   await rest();
   const bank = new Shell({ kind: 1, path: about(from, turn, (t) => off(t * turn, 42, 0.6), (t) => 5 + 192 * (1 - t) ** 1.18), profile: (s, left) => { const k = 1 + 0.8 * (1 - smooth(20, 170, s)); return trough(6 * k, 18 * k, 13 * smooth(30, 150, s) + 0.5, 0.5); } });
@@ -80,6 +80,13 @@ export class Works {
     const n = deep > 1 ? 5 + floor(dice(seed + 9) * 2) : 4, turn = dice(seed + 5) * 6;
     for (let i = 0; i < n; i++) { const a = turn + (i / n) * 2 * PI, d = r * 1.22, t = foot + high * (0.58 + 0.2 * dice(seed + i * 3)), cx = x + cos(a) * d, cz = z + sin(a) * d; this.spire(cx, cz, foot, t, r * 0.28, deep - 1, seed * 7 + i, 0); if (r > 3) this.drum([cx, t - high * 0.1, cz], r * 0.09, [mix(cx, x, 0.7), t - high * 0.03, mix(cz, z, 0.7)], r * 0.08, 5); }
   }
+  /** The same from far away: its steps, each with a sill, and four plain ones about it. The windows are the shader's. */
+  lesser(x, z, foot, top, r, seed) {
+    const high = top - foot, steps = [0, 0.56, 0.76, 0.9, 1], widths = [1, 0.74, 0.5, 0.28];
+    widths.forEach((w, i) => { const last = i === 3, y1 = foot + high * steps[i + 1], a = r * w, b = last ? 0.05 : a * 0.86; this.drum([x, foot + high * steps[i], z], a, [x, y1, z], b, 8, { bays: a > 1.4 ? max(8, 8 * round(a * 0.2)) : 0, kind: a > 1.4 ? STONE : PLAIN, seed: dice(seed + i) * 0.9, solid: 8 }); if (!last) this.drum([x, y1 - high * 0.014, z], b * 1.03, [x, y1, z], b * 1.16, 8, { seed: 0.3, lid: true }); });
+    const turn = dice(seed + 5) * 6;
+    for (let i = 0; i < 4; i++) { const a = turn + i * 1.571, d = r * 1.16, t = foot + high * (0.60 + 0.2 * dice(seed + i * 3)), cx = x + cos(a) * d, cz = z + sin(a) * d; this.drum([cx, foot, cz], r * 0.26, [cx, t - high * 0.14, cz], r * 0.22, 5, {}); this.drum([cx, t - high * 0.14, cz], r * 0.24, [cx, t, cz], 0.05, 5, {}); }
+  }
   /** A lantern that hangs from `y1`, to be thrown at. */
   lantern(x, y, z, r, y1) { this.drum([x, y - r * 0.75, z], r * 0.72, [x, y + r * 0.45, z], r, 10, { kind: LANTERN, solid: 8, lid: true }); this.drum([x, y + r * 0.45, z], r * 1.15, [x, y + r * 1.25, z], r * 0.1, 10, {}); this.drum([x, y - r * 1.2, z], r * 0.05, [x, y - r * 0.75, z], r * 0.75, 10, {}); if (y1) this.drum([x, y + r, z], 0.12, [x, y1, z], 0.12, 4, {}); }
   get mesh() { return this.v.slice(0, this.n); }
@@ -96,7 +103,7 @@ export async function build(ride, rest) {
     await rest();
     // On every ledge smaller ones of the same.
     const next = TIERS[i + 1]?.[2] ?? BELFRY[2] + 3, ring = (r1 + next) / 2, room = (r1 - next) / 2, many = max(6, round((2 * PI * ring) / (room * 2.7)));
-    if (room > 3.2) for (let k = 0; k < many; k++) { const a = (k / many) * 2 * PI + i * 0.3, tall = (y1 - y0) * (k % 2 ? 0.42 : 0.60) * (i === 0 ? 0.62 : 0.8); w.spire(cos(a) * ring, sin(a) * ring, y1 - 1, y1 + tall, room * 0.5, k % 2 ? 1 : 2, k + i * 40, 1); await rest(); }
+    if (room > 3.2) for (let k = 0; k < many; k++) { const a = (k / many) * 2 * PI + i * 0.3, tall = (y1 - y0) * (k % 2 ? 0.42 : 0.60) * (i === 0 ? 0.62 : 0.8); w.spire(cos(a) * ring, sin(a) * ring, y1 - 1, y1 + tall, room * 0.5, 1, k + i * 40, 1); await rest(); }
   }
   // The belfry: eight pillars, a roof, and in the middle the great lantern.
   const [b0, b1, br] = BELFRY;
@@ -108,7 +115,7 @@ export async function build(ride, rest) {
   for (const [n, y, r, wall, turn] of [[7, 268, 96, 57, 0], [6, 226, 118, 60, 0.4], [5, 312, 66, 38, 0.2]]) for (let k = 0; k < n; k++) { const a = (k / n) * 2 * PI + turn, x = cos(a) * r, z = sin(a) * r, size = 3.4; lamps.push([x, y, z]); w.lantern(x, y, z, size, y + 13); w.drum([cos(a) * (wall - 3), y + 4 - (y > 300 ? 12 : 0), sin(a) * (wall - 3)], 1.5, [x, y + 13, z], 0.5, 6, {}); w.drum([x, y + 13, z], 0.5, [cos(a) * (r + 5), y + 17, sin(a) * (r + 5)], 0.1, 6, {}); }
   await rest();
   // The lesser ones, as high as what goes over them lets them be, and one under the middle of every roof.
-  const stood = [], stand = async (x, z, r, tall, seed) => { stood.push([x, z, r]); w.spire(x, z, -26, tall, r, 2, seed, 1); await rest(); };
+  const stood = [], stand = async (x, z, r, tall, seed) => { stood.push([x, z, r]); w.lesser(x, z, -26, tall, r, seed); await rest(); };
   for (const t of ride.roofs) { const q = t.rings[t.count >> 1]; await stand(q.at[0], q.at[2], 7, q.at[1] - 15, stood.length * 3 + 1); }
   for (let i = 0; i < 400 && stood.length < 52; i++) {
     const a = i * 2.39996, r = 176 + 226 * ((i * 0.618034) % 1), x = cos(a) * r, z = sin(a) * r, wide = 5 + 5 * dice(i), { least, low } = away(x, z); await rest();
@@ -118,21 +125,4 @@ export async function build(ride, rest) {
   // Brackets that bear the lifts on the great wall.
   for (const t of ride.tracks.slice(0, 2)) for (let i = 8; i < t.count; i += 9) { const q = t.rings[i], r = hypot(q.at[0], q.at[2]); if (r > 175 || q.at[1] < 12) continue; const k = (TIERS.find((e) => q.at[1] - 16 < e[1])?.[3] ?? 40) - 2, u = [q.at[0] / r, q.at[2] / r]; w.drum([u[0] * k, q.at[1] - 24, u[1] * k], 2.2, [u[0] * r, q.at[1] - 1, u[1] * r], 0.8, 6, {}); }
   return { mesh: w.mesh, met: w.met, lamps };
-}
-/** What can be met: each triangle made ready when something first comes near it. */
-export async function met(list, rest, box = 16) {
-  const cells = new Map(), held = [], bounds = [], f = (v) => floor(v / box);
-  for (const [i, [p, q, r]] of list.entries()) {
-    if (i % 128 === 0) await rest();
-    const b = (bounds[i] = [0, 1, 2].map((k) => [min(p[k], q[k], r[k]), max(p[k], q[k], r[k])]));
-     for (let x = f(b[0][0]); x <= f(b[0][1]); x++) for (let y = f(b[1][0]); y <= f(b[1][1]); y++) for (let z = f(b[2][0]); z <= f(b[2][1]); z++) { const key = (x * 512 + y) * 512 + z; const c = cells.get(key); if (c) c.push(i); else cells.set(key, [i]); }
-  }
-  return (lo, hi, out) => {
-    const seen = new Set();
-    for (let x = f(lo[0]); x <= f(hi[0]); x++) for (let y = f(lo[1]); y <= f(hi[1]); y++) for (let z = f(lo[2]); z <= f(hi[2]); z++) for (const i of cells.get((x * 512 + y) * 512 + z) ?? []) {
-      if (seen.has(i)) continue; seen.add(i);
-      if ([0, 1, 2].some((k) => bounds[i][k][0] > hi[k] || bounds[i][k][1] < lo[k])) continue;
-      const t = held[i] ??= triangle(...list[i].map((p) => p.map((v) => v * METRE)), true); if (t) out.push(t);
-    }
-  };
 }

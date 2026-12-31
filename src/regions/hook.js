@@ -3,7 +3,8 @@
 // spire that all the others are small ones of.
 
 import { CHUNK, depth, middle, platforms, region } from '../map.js';
-import { HEART, STONE, Works, build, met, rides } from './hook-spire.js';
+import { met } from './hook-met.js';
+import { HEART, STONE, Works, build, rides } from './hook-spire.js';
 import { voice } from './hook-voice.js';
 
 const { hypot, floor } = Math;
@@ -71,11 +72,15 @@ const SOLID = `vec3 solid(vec3 p, vec3 n, vec3 d, vec4 paint, float seed, float 
   float kind = floor(paint.w + 0.01), own = fract(paint.w + 0.01) * 2.0;
   if (kind > 0.5 && kind < 1.5) { float ribs = smoothstep(0.35, 0.5, abs(fract(paint.x * 0.77) - 0.5)); return mix(RED * 1.05, vec3(1.0, 0.78, 0.55), 0.55 * pow(abs(dot(n, d)), 2.0) * (0.75 + 0.25 * beat)) * (1.0 - 0.35 * ribs); }
   float g = noise(vec2(p.x + p.z, p.y) * 0.4), tone = 0.40 + 0.46 * dot(n, vec3(0.70, 0.36, 0.62)) + 0.14 * n.y + (g - 0.5) * 0.26, rim = pow(1.0 - abs(dot(n, d)), 3.0) * smoothstep(-0.2, 0.7, dot(d, normalize(sun)));
-  float glass = 0.0, pane = 0.0, on = 0.0;
   // Windows, a storey each, in every wall one could live behind; the wide ones in pairs with a rose over them.
   if (kind < 0.5) {
-    float big = step(24.0, paint.z), high = mix(5.2, 14.5, big); vec2 q = vec2(paint.x + 0.5, paint.y / high), id = floor(q), f = fract(q) - vec2(0.5, 0.12); vec2 w = lancet(f, 0.20), u = big > 0.5 ? lancet(vec2(abs(f.x) - 0.17, f.y * 1.25), 0.11) : w; float o = big > 0.5 ? edge(0.10 - length(vec2(f.x, (f.y - 0.68) * 0.75))) : 0.0;
-    float far = smoothstep(0.9, 0.25, fwidth(q.x)); glass = max(u.x, o) * far; pane = max(u.y, o * edge(rose(vec2(f.x, (f.y - 0.68) * 0.75) / 0.10, 6.0) - 0.10)) * far; on = max(step(0.68, hash(id + own * 31.0)) * (1.0 - awake), awake * smoothstep(0.0, 0.15, awake - 0.8 * hash(id + 7.0 + own * 13.0)));
+    float big = step(24.0, paint.z), high = mix(5.2, 14.5, big), glass = 0.0, pane = 0.0; vec2 q = vec2(paint.x + 0.5, paint.y / high), id = floor(q), f = fract(q) - vec2(0.5, 0.12), w = fwidth(q); float far = smoothstep(0.9, 0.25, w.x), on = max(step(0.68, hash(id + own * 31.0)) * (1.0 - awake), awake * smoothstep(0.0, 0.15, awake - 0.8 * hash(id + 7.0 + own * 13.0)));
+    if (far > 0.0) {
+      float wide = big > 0.5 ? 0.11 : 0.20, x = big > 0.5 ? abs(f.x) - 0.17 : f.x, y = big > 0.5 ? f.y * 1.25 : f.y, wy = w.y * (big > 0.5 ? 1.25 : 1.0), top = 0.72 - 1.6 * x * x / wide;
+      glass = clamp(0.5 + (wide - abs(x)) / w.x, 0.0, 1.0) * clamp(0.5 + y / wy, 0.0, 1.0) * clamp(0.5 + (top - y) / wy, 0.0, 1.0); pane = glass * clamp(0.5 + (abs(x) - 0.022) / w.x, 0.0, 1.0) * clamp(0.5 + (abs(fract(y * 6.0) - 0.5) - 0.06) / (wy * 6.0), 0.0, 1.0);
+      if (big > 0.5) { vec2 e = vec2(f.x, (f.y - 0.68) * 0.75); float o = clamp(0.5 + (0.10 - length(e)) / w.x, 0.0, 1.0); if (o > 0.0) { glass = max(glass, o); pane = max(pane, o * clamp(0.5 + (rose(e / 0.10, 6.0) - 0.10) * 0.10 / w.x, 0.0, 1.0)); } }
+      glass *= far; pane *= far;
+    }
     tone += 0.20 * smoothstep(0.05, 0.0, abs(fract(q.y) - 0.03)) * far;
     vec3 c = mix(INK, mix(INK, SEA, 0.88), hatch(p.y + 0.15 * (p.x + p.z), clamp(tone, 0.0, 1.0), big > 0.5 ? 1.05 : 0.55)); c = mix(c, mix(SEA, PAPER, 0.42), smoothstep(0.74, 0.98, tone) * 0.8); c = mix(c, mix(SEA, PAPER, 0.6), rim * 0.75);
     // Far off a lit city is a glow.
