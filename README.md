@@ -1,6 +1,6 @@
 # irij
 
-Fractal islands over a sea of cloud, for ever and in every direction, to be surfed. No score, no timer, no finish.
+An open world without end to bunnyhop and surf through, in the browser. No score, no timer, no finish.
 
 *Irij*, from Slavic \*jьrьjь, is the country beyond the clouds where the birds go for the winter.
 
@@ -11,24 +11,24 @@ nothing to build or install.
 
 ## What there is
 
-The movement (Counter-Strike: Source's, step by step), the hook, and the world: seventeen kinds of fractal, hung in the
-air in storeys without end, up and down as well as to every side. Those with flat faces stand on a corner, so that every
-upward face of them is a surf; their finest detail is paint, not holes. Threads of light run over what can be ridden.
+The movement is Counter-Strike: Source's, step by step. Hold Space, and the ground is a bhop course in every direction:
+stones of three sizes over shallows. Who misses one wades, and loses a little speed and the count of their hops. Above it
+hangs a net of surf ramps in four storeys, up to some 1100 m. Slopes of light lead into it and carry who rides them. The
+left mouse button throws a hook.
 
-Feathers, ridges with two steep faces, lead between them. From the crossings some climb to the storey above, and the
-light that goes up them carries who rides them; down them it is a fall of 900 m. Under every fourth storey lies a sea of
-cloud, to fall through. No crease holds anyone. The hours lie side by side
-over all of it: ride on, or up, and the evening becomes dusk, night or dawn.
+Eleven regions, 1.4 km wide each, repeat for ever, no two of a kind side by side. Each has a look and music of its own, a
+landmark with rides that no other has, and a beacon. Touch it, and the region wakes and gives something that is kept: a
+second jump, a dash, slower time or a stronger strafe.
 
-The islands are one GLSL function, `src/field.js`. The graphics card cuts the ground near the player from it into
-triangles, which are drawn and ridden alike, and marches rays through the same function for all that lies farther off.
+- `src/body.js` the movement, `src/solid.js` what it is swept through, `src/hook.js` the hook, `src/powers.js` what is won,
+  `src/player.js` all of them together
+- `src/map.js` the ground and the regions' places, `src/ramps.js` the tracks and the net, `src/world.js` all that is met
+- `src/view.js` the picture, `src/gl.js`; `src/sound.js`, `src/main.js` the page
+- `src/regions/` the regions. `plain.js` says what one is made of, `tools.js` helps to build it, `index.js` has their order
+- `tests/movement.test.mjs` the numbers the movement is held to, `tests/world.test.mjs` the ground and the net,
+  `tests/regions.test.mjs` every landmark's rides, `tests/page.mjs` the page in a real browser
 
-- `src/body.js` the movement, `src/solid.js` what it is swept through, `src/hook.js` the hook, `src/run.js` the clock
-- `src/field.js` the islands, `src/ground.js` the ground made from them, `src/feathers.js` the ways between
-- `src/world.js` all that is met
-- `src/render.js` the picture, `src/gl.js`; `src/sound.js`, `src/main.js` the page
-- `tests/movement.test.mjs` the numbers the movement is held to, `tests/world.test.mjs` the ways between,
-  `tests/page.mjs` the page in a real browser
+`?in=wave` begins in a region, by its file's name.
 
 ## Where it comes from
 

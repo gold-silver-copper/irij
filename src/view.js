@@ -117,13 +117,12 @@ export class View {
       gl.bindBuffer(gl.ARRAY_BUFFER, mesh.many);
       for (const [i, at] of [[3, 0], [4, 16]]) { gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, 4, gl.FLOAT, false, 32, at); gl.vertexAttribDivisor(i, 1); }
       gl.bindVertexArray(null);
-      let far = 0; for (let i = 0; i < v.length; i += 10) far = max(far, hypot(v[i], v[i + 1], v[i + 2]));
-      meshes[name] = { ...mesh, n: v.length / 10, far, list: [], held: 0 };
+      meshes[name] = { ...mesh, n: v.length / 10, count: 0 };
       await new Promise((on) => { setTimeout(on); });
     }
     const track = (built.tracks ?? []).flatMap((t) => t.shape([0, 0, 0]));
     this.kits[kind] = { made, meshes, built, tracks: track.length ? this.mesh(new Float32Array(track)) : null };
-    this.moved = null;
+    this.stale = true;
   }
   mesh(v) { const { gl } = this, m = this.array(40, [[3, 0], [3, 12], [4, 24]]); gl.bindBuffer(gl.ARRAY_BUFFER, m.b); gl.bufferData(gl.ARRAY_BUFFER, v, gl.STATIC_DRAW); return { ...m, n: v.length / 10 }; }
   touch(p) { this.touched[this.next++ % 12] = [p.x, p.y, p.z, this.time]; }
@@ -140,38 +139,51 @@ export class View {
     if (this.early > 6 && this.scale < 1) { this.scale = min(1, this.scale * 1.08); this.early = 0; }
   }
 
-  /** What stands about, gathered anew when one has gone some way: platforms and strewn things by their regions. */
+  /** What stands about, gathered anew when one has gone some way: platforms and strewn things by their regions. A little in every frame, and what was gathered before stands until all of it is there. */
   gather(eye) {
-    if (this.moved && hypot(eye[0] - this.moved[0], eye[2] - this.moved[2]) < 24) return;
-    const { gl } = this, base = (this.moved = [round(eye[0]), 0, round(eye[2])]), lists = this.pads.map(() => []);
-    const far = SIGHT[2], c = [0, 2].map((k) => floor(eye[k] / CHUNK)), n = ceil(far / CHUNK);
-    for (let i = -n; i <= n; i++) for (let j = -n; j <= n; j++) {
-      const away = max(0, hypot(i, j) * CHUNK - CHUNK);
-      if (away > far) continue;
-      const most = away < SIGHT[0] ? 0 : away < SIGHT[1] ? 1 : 2;
-      for (const p of platforms(c[0] + i, c[1] + j)) if (p.size >= most) lists[p.kind].push(p.x - base[0], p.y, p.z - base[2], p.r, p.turn, p.size, p.seed, 0);
+    if (!this.moved) this.work = this.gathering(eye);
+    else if (!this.work && (this.stale || hypot(eye[0] - this.moved[0], eye[2] - this.moved[2]) > 20)) { this.stale = false; this.work = this.gathering(eye); }
+    if (!this.work) return;
+    const from = performance.now(), all = !this.moved;
+    while (all || performance.now() - from < 2) if (this.work.next().done) { this.work = null; break; }
+  }
+  *gathering(eye) {
+    const { gl } = this, base = [round(eye[0]), 0, round(eye[2])], lists = this.pads.map(() => []), far = SIGHT[2], c = [0, 2].map((k) => floor(eye[k] / CHUNK)), n = ceil(far / CHUNK);
+    for (let i = -n; i <= n; i++) {
+      for (let j = -n; j <= n; j++) {
+        const away = max(0, hypot(i, j) * CHUNK - CHUNK);
+        if (away > far) continue;
+        const most = away < SIGHT[0] ? 0 : away < SIGHT[1] ? 1 : 2;
+        for (const p of platforms(c[0] + i, c[1] + j)) if (p.size >= most) lists[p.kind].push(p.x - base[0], p.y, p.z - base[2], p.r, p.turn, p.size, p.seed, 0);
+        if (away < SIGHT[1]) yield;
+      }
+      yield;
     }
-    lists.forEach((l, k) => { const it = this.pads[k]; it.n = l.length / 8; gl.bindBuffer(gl.ARRAY_BUFFER, it.b); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(l), gl.DYNAMIC_DRAW); });
     // What the regions strew about, in squares of 240 m, and their landmarks.
-    for (const k of this.kits) if (k) for (const m of Object.values(k.meshes)) m.list = [];
-    const put = (kind, o, x, y, z) => { const m = this.kits[kind].meshes[o.mesh]; m?.list.push(o.x + x - base[0], o.y + y, o.z + z - base[2], o.scale ?? 1, o.yaw ?? 0, o.seed ?? 0, 0, 0); };
+    const things = new Map(), kits = this.kits.slice(), put = (kind, o, x, y, z) => { const m = kits[kind].meshes[o.mesh]; if (!m) return; if (!things.has(m)) things.set(m, []); things.get(m).push(o.x + x - base[0], o.y + y, o.z + z - base[2], o.scale ?? 1, o.yaw ?? 0, o.seed ?? 0, 0, 0); };
     const s = [0, 2].map((k) => floor(eye[k] / TILE)), e = ceil(STREWN / TILE);
     for (let i = s[0] - e; i <= s[0] + e; i++) for (let j = s[1] - e; j <= s[1] + e; j++) for (const kind of new Set([0.1, 0.5, 0.9].flatMap((u) => [0.1, 0.5, 0.9].map((v) => region((i + u) * TILE, (j + v) * TILE).kind)))) {
-      if (!this.kits[kind] || !this.regions[kind].strew) continue;
+      if (!kits[kind] || !this.regions[kind].strew) continue;
       const key = `${kind} ${i} ${j}`;
       if (!this.strewn.has(key)) { if (this.strewn.size > 900) this.strewn.clear(); this.strewn.set(key, this.regions[kind].strew(dice(i, j, kind, 11), i * TILE, j * TILE, TILE).filter((o) => region(o.x, o.z).kind === kind)); }
       for (const o of this.strewn.get(key)) put(kind, o, 0, 0, 0);
+      yield;
     }
-    this.marks = [];
-    const g = region(eye[0], eye[2]), w = ceil(MARKS / CELL);
+    const marks = [], g = region(eye[0], eye[2]), w = ceil(MARKS / CELL);
     for (let i = g.i - w; i <= g.i + w; i++) for (let j = g.j - w; j <= g.j + w; j++) {
       const [x, z] = middle(i, j), kind = region(x, z).kind;
-      if (!this.kits[kind] || hypot(x - eye[0], z - eye[2]) > MARKS) continue;
+      if (!kits[kind] || hypot(x - eye[0], z - eye[2]) > MARKS) continue;
       const y = depth(x, z);
-      this.marks.push({ kind, x, y, z });
-      for (const o of this.kits[kind].built.landmark ?? []) put(kind, o, x, y, z);
+      marks.push({ kind, x, y, z });
+      for (const o of kits[kind].built.landmark ?? []) put(kind, o, x, y, z);
     }
-    for (const k of this.kits) if (k) for (const m of Object.values(k.meshes)) { gl.bindBuffer(gl.ARRAY_BUFFER, m.many); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(m.list), gl.DYNAMIC_DRAW); }
+    yield;
+    const pads = lists.map((l) => new Float32Array(l));
+    yield;
+    // All at once, for the places are from one middle.
+    pads.forEach((l, k) => { const it = this.pads[k]; it.n = l.length / 8; gl.bindBuffer(gl.ARRAY_BUFFER, it.b); gl.bufferData(gl.ARRAY_BUFFER, l, gl.DYNAMIC_DRAW); });
+    for (const k of kits) if (k) for (const m of Object.values(k.meshes)) { const l = things.get(m) ?? []; m.count = l.length / 8; if (m.count) { gl.bindBuffer(gl.ARRAY_BUFFER, m.many); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(l), gl.DYNAMIC_DRAW); } }
+    Object.assign(this, { marks, moved: base });
   }
   /** The parts of the net that are seen, a few made at a time. */
   weave(eye, net) {
@@ -182,12 +194,22 @@ export class View {
       for (const [key, m] of this.nets) if (!keep.has(key)) { if (m) { this.gl.deleteVertexArray(m.vao); this.gl.deleteBuffer(m.b); } this.nets.delete(key); }
     }
     const from = performance.now();
-    for (const w of this.wanted) {
-      if (this.nets.has(w.key)) continue;
-      const tracks = net.part(...w.p), base = [w.at.x, 0, w.at.z];
-      this.nets.set(w.key, tracks.length ? Object.assign(this.mesh(new Float32Array(tracks.flatMap((t) => t.shape(base)))), { base, kind: w.at.kind, mid: tracks.reduce((s, t) => s.map((v, k) => v + t.mid[k] / tracks.length), [0, 0, 0]), round: max(...tracks.map((t) => t.round)) + CELL * 0.4 }) : null);
-      if (performance.now() - from > 3) break;
-    }
+    do {
+      this.loom ??= this.weaving(net);
+      if (this.loom?.next().done) this.loom = null;
+    } while (this.loom && performance.now() - from < 1.5);
+  }
+  /** One part of the net, the nearest that is still to be made, a track at a time; nothing if all are there. */
+  weaving(net) {
+    const w = this.wanted.find((q) => !this.nets.has(q.key));
+    return w ? (function* (view) {
+      const tracks = net.part(...w.p), base = [w.at.x, 0, w.at.z], v = [];
+      yield;
+      for (const t of tracks) { t.shape(base, v); yield; }
+      const all = new Float32Array(v);
+      yield;
+      view.nets.set(w.key, tracks.length ? Object.assign(view.mesh(all), { base, kind: w.at.kind, mid: tracks.reduce((s, t) => s.map((c, k) => c + t.mid[k] / tracks.length), [0, 0, 0]), round: max(...tracks.map((t) => t.round)) + CELL * 0.4 }) : null);
+    })(this) : null;
   }
 
   /** `eye` in metres, `feet` the place under one (m), `lines` strips of `{ points, wide, colour }` from the eye, `awake(kind)` how far a region's beacon has woken it, 0 to 1. */
@@ -200,7 +222,7 @@ export class View {
     const tall = tan(fov / 2), wide = (tall * w) / h, z = (FAR + NEAR) / (FAR - NEAR), q = (-2 * FAR * NEAR) / (FAR - NEAR), view = [0, 1, 2].flatMap((i) => [r[i] / wide, u[i] / tall, f[i] * z, f[i]]).concat([0, 0, q, 0]);
     const sides = [[r, wide, 1], [r, wide, -1], [u, tall, 1], [u, tall, -1]].map(([a, k, way]) => unit(f.map((v, i) => v * k + a[i] * way))), seen = (m, far) => { const d = sub(m, eye); return sides.every((s) => s[0] * d[0] + s[1] * d[1] + s[2] * d[2] > -far); };
     this.gather(eye);
-    this.weave(eye, net);
+    if (!this.work) this.weave(eye, net);
     const g = region(eye[0], eye[2]), A = this.regions[g.kind], B = this.regions[g.other], mixed = (a, b) => a.map((v, i) => v + (b[i] - v) * g.share), air = (R, k) => (R.dawn ? R.haze.map((v, i) => v + (R.dawn[i] - v) * awake(k)) : R.haze), haze = mixed(air(A, g.kind), air(B, g.other)), touched = this.touched.flat(), range = (A.sight ?? 2600) + ((B.sight ?? 2600) - (A.sight ?? 2600)) * g.share;
     const use = (kind, what) => {
       const it = this.kits[kind].made[what], R = this.regions[kind], a = it.at;
@@ -250,11 +272,11 @@ export class View {
       for (const m of marks) { gl.uniform3f(a.base, m.x, m.y, m.z); gl.bindVertexArray(this.kits[k].tracks.vao); gl.drawArrays(gl.TRIANGLES, 0, this.kits[k].tracks.n); this.drawn++; }
     }
     for (const k of kinds) {
-      const all = Object.values(this.kits[k].meshes).filter((m) => m.list.length);
+      const all = Object.values(this.kits[k].meshes).filter((m) => m.count);
       if (!all.length) continue;
       const a = use(k, 'solid');
       gl.uniform3fv(a.base, base);
-      for (const m of all) { gl.bindVertexArray(m.vao); gl.drawArraysInstanced(gl.TRIANGLES, 0, m.n, m.list.length / 8); this.drawn++; }
+      for (const m of all) { gl.bindVertexArray(m.vao); gl.drawArraysInstanced(gl.TRIANGLES, 0, m.n, m.count); this.drawn++; }
     }
     gl.bindVertexArray(this.empty);
     const tiles = [], near = 4, s = [0, 2].map((i) => floor(eye[i] / TILE)), S = [0, 2].map((i) => floor(eye[i] / WIDE)), big = WIDE / TILE;
