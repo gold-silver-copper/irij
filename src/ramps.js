@@ -18,8 +18,8 @@ export const STEEP = 1.35;
 const PIECE = 5, BOX = 48;
 /** How far over a track one still belongs to it (m). */
 const OVER = 6;
-/** From one storey to the next, the lowest over the ground, how many there are, and what is left open about a crossing. */
-export const STOREY = 300, LOWEST = 46, STOREYS = 4, OPEN = 130;
+/** How high the storeys hang over the ground, and what is left open about a crossing. The second crosses over the landmarks: it is higher than any of them and their rides. */
+export const STOREYS = [46, 480, 780, 1080], OPEN = 130;
 const { sin, cos, PI, floor, max, min, hypot, abs, round, sqrt } = Math;
 
 /** A piece no one can stand on the edge of: of its planes that lie flat only a face's own are left, so who comes down on a ridge goes down a side. */
@@ -127,7 +127,7 @@ const ground = (x, z) => depth(x, z);
 /** The feathers of the way from one crossing of a storey to the next, by the number of its line, its own along that, and the storey. `axis` 0 goes along z, 1 along x. */
 function way(axis, line, n, k) {
   const r = (i) => roll(line, n, axis * 64 + i, 5 + k * 101), start = n * CELL + aside(k) + OPEN, third = (CELL - 2 * OPEN) / 3, at = line * CELL + aside(k), out = [];
-  const place = (t) => (axis ? [t, at] : [at, t]), [h0, h1] = [start - OPEN, start - OPEN + CELL].map((t) => ground(...place(t))), foot = (t) => LOWEST + k * STOREY + h0 + ((h1 - h0) * (t - start + OPEN)) / CELL;
+  const place = (t) => (axis ? [t, at] : [at, t]), [h0, h1] = [start - OPEN, start - OPEN + CELL].map((t) => ground(...place(t))), foot = (t) => STOREYS[k] + h0 + ((h1 - h0) * (t - start + OPEN)) / CELL;
   const put = (t, long, ...f) => { const [wide, point, to] = f; out.push(feather(place(t), axis ? [1, 0] : [0, 1], long, wide, point, (u) => { const [a, y] = to(u); return [a, y + foot(t + u * long)]; })); };
   for (let i = 0; i < 3; i++) {
     const kind = r(i * 8), a = r(i * 8 + 1) * 2 - 1, b = r(i * 8 + 2), from = start + i * third, long = third - 34;
@@ -149,7 +149,7 @@ function way(axis, line, n, k) {
 const beside = (k, line, on) => (k & 1 ? (on ? line : line - 1) : on ? line + 1 : line);
 /** The corners, 0 to 3, that climbs lead to from a crossing: none by which one comes up to it from below, where the two would run into one another. */
 function ways(line, n, k) {
-  if (k < 0 || k > STOREYS - 2) return [];
+  if (k < 0 || k > STOREYS.length - 2) return [];
   const free = [0, 1, 2, 3].filter((c) => !ways(beside(k, line, c & 1), beside(k, n, c & 2), k - 1).includes(3 - c)), first = floor(roll(line, n, 1, 900 + k * 101) * free.length), more = k === 0 || roll(line, n, 2, 900 + k * 101) < 0.5;
   return more && free.length > 1 ? [free[first], free[(first + (free.length >> 1)) % free.length]] : free.slice(first, first + 1);
 }
@@ -158,8 +158,8 @@ function climbs(line, n, k) {
   const at = [line * CELL + aside(k), n * CELL + aside(k)], low = k === 0, from = low ? 30 : OPEN;
   return ways(line, n, k).map((c) => {
     const d = [c & 1 ? Math.SQRT1_2 : -Math.SQRT1_2, c & 2 ? Math.SQRT1_2 : -Math.SQRT1_2], b = roll(line, n, 3 + c, 900 + k * 101), hand = b < 0.5 ? -1 : 1, long = CELL * Math.SQRT1_2 - from - OPEN;
-    const p = [at[0] + d[0] * from, at[1] + d[1] * from], h0 = ground(...p), h1 = ground(at[0] + d[0] * CELL * Math.SQRT1_2, at[1] + d[1] * CELL * Math.SQRT1_2), y0 = h0 + (low ? 5 : LOWEST + k * STOREY - 8), y1 = h1 + LOWEST + (k + 1) * STOREY + 6;
-    return feather(p, d, long, low ? 23 : 25, low ? 22 : 80, (u) => [hand * 18 * sin(2 * PI * u * (b * 4 % 1 < 0.5 ? 1 : 2)) * smooth(0, 0.15, u) * smooth(0, 0.15, 1 - u), y0 + (y1 - y0) * (low ? 0.75 * u + 0.25 * u * u : u - 0.035 * sin(2 * PI * u))], true);
+    const p = [at[0] + d[0] * from, at[1] + d[1] * from], h0 = ground(...p), h1 = ground(at[0] + d[0] * CELL * Math.SQRT1_2, at[1] + d[1] * CELL * Math.SQRT1_2), y0 = h0 + (low ? 5 : STOREYS[k] - 8), y1 = h1 + STOREYS[k + 1] + 6;
+    return feather(p, d, long, low ? 23 : 25, low ? 22 : 80, (u) => [hand * 18 * sin(2 * PI * u * (b * 4 % 1 < 0.5 ? 1 : 2)) * smooth(0, 0.15, u) * smooth(0, 0.15, 1 - u), y0 + (y1 - y0) * (low ? u + 0.03 * sin(2 * PI * u) : u - 0.035 * sin(2 * PI * u))], true);
   });
 }
 
@@ -171,19 +171,20 @@ export class Net {
     let held = this.held.get(key);
     if (!held) {
       if (this.held.size > 1200) this.held.clear();
-      this.held.set(key, held = k < 0 || k >= STOREYS ? [] : axis === 2 ? climbs(line, n, k) : way(axis, line, n, k));
+      this.held.set(key, held = k < 0 || k >= STOREYS.length ? [] : axis === 2 ? climbs(line, n, k) : way(axis, line, n, k));
     }
     return held;
   }
   /** Which region's a part is, and its middle. */
   place(axis, line, n, k) {
     const a = line * CELL + aside(k), b = n * CELL + aside(k), p = axis === 2 ? [a, b] : axis ? [b + CELL / 2, a] : [a, b + CELL / 2];
-    return { x: p[0], z: p[1], y: LOWEST + k * STOREY + (axis === 2 ? STOREY / 2 : 0), kind: region(...p).kind };
+    return { x: p[0], z: p[1], y: axis === 2 ? (STOREYS[k] + (STOREYS[k + 1] ?? STOREYS[k])) / 2 : STOREYS[k], kind: region(...p).kind };
   }
   /** Every part that could reach within `far` of a place. */
   *about([x, y, z], far) {
-    const low = max(0, floor((y - far - LOWEST) / STOREY)), high = min(STOREYS - 1, Math.ceil((y + far) / STOREY));
-    for (let k = low; k <= high; k++) {
+    for (let k = 0; k < STOREYS.length; k++) {
+      // A storey's ways, and the climbs from it to the next.
+      if (y + far < (k ? STOREYS[k] - 90 : -60) || y - far > (STOREYS[k + 1] ?? STOREYS[k]) + 90) continue;
       const u = (x - aside(k)) / CELL, v = (z - aside(k)) / CELL, e = far / CELL;
       for (let i = floor(u - e); i <= Math.ceil(u + e); i++) for (let j = floor(v - e); j <= Math.ceil(v + e); j++) {
         if (abs(i - u) * CELL < far + 80) yield [0, i, j, k];

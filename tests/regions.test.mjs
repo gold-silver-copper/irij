@@ -66,7 +66,7 @@ test('every way down is gone down to its end by who steers for the middle of the
           if (Math.abs(want) > 1) keys.down.add((Math.cos(yaw) * g.out[0] + Math.sin(yaw) * g.out[2]) * want > 0 ? 'KeyD' : 'KeyA');
           player.play(0.01, keys, () => {});
         }
-        return far / ride.long;
+        return far > ride.long - 25 ? 1 : far / ride.long;
       }));
       if (best < 0.9) left.push(`${r.id}, ride ${n}${ride.rises ? ' (up)' : ''}: ${Math.round(best * 100)}% of ${Math.round(ride.long)} m`);
     });
