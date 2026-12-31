@@ -39,10 +39,20 @@ test('one hops over the ground in every direction, and nothing there stops one',
   console.log(`${Math.round((100 * pads) / (pads + wet))}% of hops, straight on and unaimed, met a platform`);
   assert.ok(pads / (pads + wet) > 0.4);
 });
+test('no two climbs that meet at a crossing lie in one another', () => {
+  const { net } = new World();
+  let n = 0;
+  for (let k = 0; k < 2; k++) for (let i = -3; i <= 3; i++) for (let j = -3; j <= 3; j++) for (const low of net.part(2, i, j, k)) {
+    const end = low.rings.at(-1).at;
+    for (let a = i - 1; a <= i + 1; a++) for (let b = j - 1; b <= j + 1; b++) for (const high of net.part(2, a, b, k + 1)) assert.ok(Math.hypot(...high.rings[0].at.map((v, c) => v - end[c])) > 60, `${i} ${j} ${k} and ${a} ${b}`);
+    n++;
+  }
+  assert.ok(n > 80);
+});
 test('every slope and climb about the start carries who stays on it from the ground to the next storey', () => {
   const world = new World();
   let up = 0, all = 0;
-  for (const part of [[0, 0, 0, 0], [1, 0, 0, 0], [2, 0, 0, 0], [2, 1, 0, 0], [2, 0, 1, 0], [2, 0, 0, 1]]) for (const track of world.net.part(...part)) if (track.rises) for (const side of [-1, 1]) {
+  for (const part of [[0, 0, 0, 0], [1, 0, 0, 0], [2, 0, 0, 0], [2, 1, 0, 0], [2, 0, 1, 0], [2, 0, 0, 1], [2, 1, 0, 1], [2, 1, 1, 1], [2, 0, 0, 2], [2, 0, 1, 2]]) for (const track of world.net.part(...part)) if (track.rises) for (const side of [-1, 1]) {
     const r = track.rings[4], player = new Player(world, {}), hands = keys();
     let far = 0, off_ = 0, trail = [];
     player.put(r.at.map((v, k) => v + r.on[k] * 4 + (k === 1 ? 1 : 0) + r.out[k] * side * 1.5), r.on.map((v) => v * 12));
@@ -64,7 +74,7 @@ test('every slope and climb about the start carries who stays on it from the gro
     if (far > track.long - 60) up++; else console.log(`${part} side ${side}: ${far | 0} of ${track.long | 0} m\n  ${trail.slice(-12).join('\n  ')}`);
   }
   console.log(`${up} of ${all} rode up to the end`);
-  assert.ok(up >= all * 0.85);
+  assert.ok(all > 20 && up >= all * 0.93);
 });
 test('a body never comes to be nowhere, whatever is pressed', () => {
   const world = new World(), player = new Player(world, { jump: 2, dash: 2, slow: 1, wings: 2 }), codes = ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'Space', 'KeyC', 'Mouse0', 'Mouse2'];

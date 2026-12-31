@@ -145,11 +145,18 @@ function way(axis, line, n, k) {
   }
   return out;
 }
+/** The number of the crossing half a cell on, up or down a storey, along one axis. */
+const beside = (k, line, on) => (k & 1 ? (on ? line : line - 1) : on ? line + 1 : line);
+/** The corners, 0 to 3, that climbs lead to from a crossing: none by which one comes up to it from below, where the two would run into one another. */
+function ways(line, n, k) {
+  if (k < 0 || k > STOREYS - 2) return [];
+  const free = [0, 1, 2, 3].filter((c) => !ways(beside(k, line, c & 1), beside(k, n, c & 2), k - 1).includes(3 - c)), first = floor(roll(line, n, 1, 900 + k * 101) * free.length), more = k === 0 || roll(line, n, 2, 900 + k * 101) < 0.5;
+  return more && free.length > 1 ? [free[first], free[(first + (free.length >> 1)) % free.length]] : free.slice(first, first + 1);
+}
 /** Those that rise from a crossing to one of the storey over it, over the corners of the cell. The lowest begin on the ground. */
 function climbs(line, n, k) {
-  if (k > STOREYS - 2) return [];
-  const at = [line * CELL + aside(k), n * CELL + aside(k)], first = floor(roll(line, n, 1, 900 + k * 101) * 4), low = k === 0, more = low || roll(line, n, 2, 900 + k * 101) < 0.5, from = low ? 30 : OPEN;
-  return (more ? [first, (first + 2) % 4] : [first]).map((c) => {
+  const at = [line * CELL + aside(k), n * CELL + aside(k)], low = k === 0, from = low ? 30 : OPEN;
+  return ways(line, n, k).map((c) => {
     const d = [c & 1 ? Math.SQRT1_2 : -Math.SQRT1_2, c & 2 ? Math.SQRT1_2 : -Math.SQRT1_2], b = roll(line, n, 3 + c, 900 + k * 101), hand = b < 0.5 ? -1 : 1, long = CELL * Math.SQRT1_2 - from - OPEN;
     const p = [at[0] + d[0] * from, at[1] + d[1] * from], h0 = ground(...p), h1 = ground(at[0] + d[0] * CELL * Math.SQRT1_2, at[1] + d[1] * CELL * Math.SQRT1_2), y0 = h0 + (low ? 5 : LOWEST + k * STOREY - 8), y1 = h1 + LOWEST + (k + 1) * STOREY + 6;
     return feather(p, d, long, low ? 23 : 25, low ? 22 : 80, (u) => [hand * 18 * sin(2 * PI * u * (b * 4 % 1 < 0.5 ? 1 : 2)) * smooth(0, 0.15, u) * smooth(0, 0.15, 1 - u), y0 + (y1 - y0) * (low ? 0.75 * u + 0.25 * u * u : u - 0.035 * sin(2 * PI * u))], true);
