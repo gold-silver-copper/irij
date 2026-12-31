@@ -57,6 +57,13 @@ test('no two climbs that meet at a crossing lie in one another', () => {
   }
   assert.ok(n > 80);
 });
+test('who stands still and holds W and Space gets going', () => {
+  const world = new World(), player = new Player(world, {}), hands = keys('KeyW', 'Space'), p = platforms(4, 5).find((q) => q.size === 2) ?? platforms(4, 5)[0];
+  player.put([p.x, p.y + 0.05, p.z], [0, 0, 0]);
+  let hops = 0;
+  for (let i = 0; i < 300; i++) player.play(0.01, hands, (t) => { if (t.hop) hops++; });
+  assert.ok(hops >= 1 && Math.hypot(player.at[0] - p.x, player.at[2] - p.z) > 12, `${hops} hops, ${player.at} from ${[p.x, p.z]}`);
+});
 test('every slope and climb about the start carries who stays on it from the ground to the next storey', () => {
   const world = new World();
   let up = 0, all = 0;

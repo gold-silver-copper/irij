@@ -3,6 +3,9 @@
 // level is two beats at 159 a minute, and what comes between two hops is laid by
 // how long the last ones took, so that the tune goes as one goes.
 
+import { depth } from '../map.js';
+import { NEEDLE } from './causeway-organ.js';
+
 const D = 146.832, f = (n) => D * 2 ** (n / 12);
 /** Two hops to a chord, as steps over D: its bass and three notes. */
 const CHORDS = [[-12, 7, 12, 16], [-17, 5, 9, 14], [-15, 9, 12, 16], [-17, 4, 11, 14], [-19, 5, 9, 12], [-12, 4, 7, 14], [-10, 5, 9, 14], [-17, 7, 11, 14],
@@ -22,6 +25,12 @@ export function voice(ctx, out) {
   surf.connect(node(BiquadFilterNode, { type: 'lowpass', frequency: 700 }, sea)); surf.start();
   const choir = node(GainNode, { gain: 0 }, all), veil = node(BiquadFilterNode, { type: 'lowpass', frequency: 260, Q: 0.3 }, choir), pads = [0, 1, 2, 3].map((k) => [-5, 5].map((detune) => { const o = new OscillatorNode(ctx, { type: 'sawtooth', frequency: f(CHORDS[0][k]), detune }); o.connect(node(GainNode, { gain: k ? 0.018 : 0.026 }, veil)); o.start(); return o; }));
 
+  // The crystal on the needle hums to who comes up to it.
+  const glass = node(GainNode, { gain: 0 }, all), shiver = node(GainNode, { gain: 0.5 }, glass), sway = new OscillatorNode(ctx, { frequency: 5.3 });
+  sway.connect(node(GainNode, { gain: 0.35 }, shiver.gain)); sway.start();
+  for (const [n, a] of [[36, 0.5], [43, 0.35], [50.02, 0.2]]) { const o = new OscillatorNode(ctx, { type: 'sine', frequency: f(n) }); o.connect(node(GainNode, { gain: a }, shiver)); o.start(); }
+  let close = false;
+
   /** A string plucked: two sines an octave apart that die fast, the higher the faster. */
   const pluck = (n, t, loud, long = 0.5, wet = 0.5) => {
     const g = node(GainNode, { gain: 0 }, all), to = f(n);
@@ -35,8 +44,11 @@ export function voice(ctx, out) {
   const chord = (t) => { const c = CHORDS[(at >> 1) % CHORDS.length]; pads.forEach((two, k) => two.forEach((o) => o.frequency.setTargetAtTime(f(c[k]), t, 0.12))); return c; };
   return {
     beat: 0,
-    play({ speed, chain }) {
-      const now = ctx.currentTime;
+    play({ speed, chain, at: here }) {
+      const now = ctx.currentTime, mid = [0, 2].map((k) => Math.round((here?.[k] ?? 0) / 1400) * 1400), off = here ? Math.hypot(here[0] - mid[0] - NEEDLE[0], here[1] - depth(...mid) - NEEDLE[1] - 3, here[2] - mid[1] - NEEDLE[2]) : 99;
+      glass.gain.setTargetAtTime(0.09 * Math.max(0, 1 - off / 32) ** 2, now, 0.15);
+      if (off < 12 && !close) [24, 31, 36, 40, 43, 48].forEach((n, i) => pluck(n, now + i * 0.07, 0.07, 1.4, 0.9));
+      close = off < (close ? 18 : 12);
       if (still) { still = false; idle = now + 0.25; surf.playbackRate.value = 1; }
       sea.gain.setTargetAtTime(0.055 + 0.03 * Math.sin(now * 0.55), now, 0.3);
       choir.gain.setTargetAtTime(0.5 + 0.9 * Math.min(1, chain / 24), now, 0.4);
@@ -66,6 +78,6 @@ export function voice(ctx, out) {
       due.sort((a, b) => a.t - b.t);
       at++;
     },
-    hush() { if (still) return; still = true; due = []; sea.gain.setTargetAtTime(0, ctx.currentTime, 0.2); choir.gain.setTargetAtTime(0, ctx.currentTime, 0.15); this.beat = 0; },
+    hush() { if (still) return; still = true; due = []; close = false; glass.gain.setTargetAtTime(0, ctx.currentTime, 0.15); sea.gain.setTargetAtTime(0, ctx.currentTime, 0.2); choir.gain.setTargetAtTime(0, ctx.currentTime, 0.15); this.beat = 0; },
   };
 }

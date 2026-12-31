@@ -9,6 +9,8 @@ import { Powers } from './powers.js';
 import { aim, lerp } from './vec.js';
 
 const COUNT = (0.022 * Math.PI) / 180, TICK = PRESETS.surf.tick;
+/** Who holds Space with a key to go somewhere is let run up to this speed (u/s) before they hop on: in the air alone one would never get going. */
+const RUN_UP = 225;
 /** What is left of the speed at every step into the shallows. */
 const WADE = 0.97;
 
@@ -53,7 +55,8 @@ export class Player {
     if (hook.state !== 'stowed' && !down.has('Mouse0')) hook.letGo();
     if (hook.tick(world, body, TICK)) told({ bit: hook.claw });
     const flying = !body.surf && !body.ground, wasGround = body.ground;
-    const before = body.vel, did = powers.move(body, world, { yaw, fwd: hands.axis('KeyW', 'KeyS'), side: hands.axis('KeyD', 'KeyA'), jump: down.has('Space'), duck: down.has('KeyC') || down.has('ControlLeft') }, hands);
+    const runs = body.ground && this.speed < RUN_UP && !hit.has('Space') && (hands.axis('KeyW', 'KeyS') || hands.axis('KeyD', 'KeyA'));
+    const before = body.vel, did = powers.move(body, world, { yaw, fwd: hands.axis('KeyW', 'KeyS'), side: hands.axis('KeyD', 'KeyA'), jump: down.has('Space') && !runs, duck: down.has('KeyC') || down.has('ControlLeft') }, hands);
     if (powers.did) { told({ power: powers.did }); powers.did = null; }
     if (!body.pos.every(Number.isFinite)) { this.again(); return; }
     // Where only the ground is there is nothing to be stopped by: not the creases of the shallows either.

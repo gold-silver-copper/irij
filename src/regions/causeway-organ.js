@@ -12,7 +12,7 @@ const breath = () => new Promise((on) => { setTimeout(on); });
 export const roll = (a, b = 0) => { const s = sin(a * 127.1 + b * 311.7) * 43758.5453; return s - floor(s); };
 
 /** What a column's paint says it is. */
-export const KIND = { plain: 0, stair: 1, rest: 2, gull: 3 };
+export const KIND = { plain: 0, stair: 1, rest: 2, gull: 3, crystal: 4, first: 5 };
 
 /**
  * Columns, as ten numbers a corner. Paint on a side: -1 to 1 across the face, metres
@@ -64,20 +64,25 @@ const group = (x, z, size) => roll(round(x / size + 0.5 * round(z / (size * 0.86
 const organ = (H) => (x, z, d) => H * (0.05 + 0.95 * (1 - d) ** 1.4) * (0.62 + 0.38 * group(x, z, 13)) * (0.86 + 0.14 * roll(x, z)) * (roll(z, x) < 0.06 ? 0.4 : 1);
 
 // The stair. Step 0 stands at the height of the shallows in the middle; those before it are there for where the sea lies lower.
-const FROM = -20, STEPS = 330, RISE = 0.9, WIDE = 140, SLIM = 26, SUMMIT = 19;
+const FROM = -20, STEPS = 330, RISE = 0.9, WIDE = 128.6, SLIM = 25, SUMMIT = 19;
+/** Where the stair comes out of the sea, seen from the middle; one begins the game looking that way. How many steps light in turn. */
+export const FOOT = -0.2, FIRST = 44;
 const radius = (k) => WIDE - ((WIDE - SLIM) * k) / STEPS + 20 * max(0, 1 - (k - FROM) / 34) ** 2;
 const large = (k) => k > 0 && k < STEPS && k % 24 === 0;
 export const stair = (() => {
   const out = [];
-  let a = 1.9, before = null;
+  let a = 0, before = null;
   for (let k = FROM; k <= STEPS; k++) {
     const R = large(k) ? 5 : 3.3 + (0.35 * k) / STEPS, r = radius(k) - (large(k) ? 0.6 : 0);
     if (before) a += (0.866 * (R + before.R) + 0.35 + (0.5 * k) / STEPS) / ((r + before.rad) / 2);
     out.push((before = { k, a, rad: r, R, x: cos(a) * r, y: 0.5 + RISE * k, z: sin(a) * r }));
   }
-  return out;
+  const by = FOOT - out[-FROM].a;
+  return out.map((p) => ({ ...p, a: p.a + by, x: cos(p.a + by) * p.rad, z: sin(p.a + by) * p.rad }));
 })();
 export const TOP = stair.at(-1).y + RISE;
+/** The spire on the summit, by the top of it: what hangs there is for who hooks up to it. */
+export const NEEDLE = [-12.5, TOP + 34, 12.5];
 /** The stair at an angle, on every turn of it: how far out, how high. */
 const turns = (a) => {
   const out = [];
@@ -98,7 +103,7 @@ const through = (nodes) => (s) => { let i = 0; while (i < nodes.length - 2 && s 
 export async function rides() {
   // Up: steeper and steeper, and off its end over the summit.
   const LONG = 404, climb = fallen(LONG, -29, (s) => -(22 + 40 * (s / LONG))), [far, high] = climb(1);
-  const lift = new Track({ rises: true, kind: 1, path: (t) => { const [x, y] = climb(t); return { at: [LIFTED + far - x, y, -7], out: [0, 0, -1] }; }, profile: (s, left) => gutter(9 + 5 * (1 - smooth(0, 90, s))) });
+  const lift = new Track({ rises: true, kind: 1, path: (t) => { const [x, y] = climb(t); return { at: [LIFTED + far - x, y, BEACON[2]], out: [0, 0, -1] }; }, profile: (s) => gutter(9 + 5 * (1 - smooth(0, 90, s))) });
   await breath();
   // Down between the columns, the outer bank steeper the faster one is there, so that it holds.
   const A = 2.45 * TURN, flume = new Track({
@@ -119,6 +124,9 @@ export async function rides() {
 /** Where the lift lets go: as far before the summit as one flies from there; and how far out the slide begins. */
 const LIFTED = 117, EDGE = 41;
 
+/** Where the lift's throw comes down and the stair ends. */
+const BEACON = [0, TOP + 3, -5];
+
 /** All of it. */
 export async function organs() {
   const { lift, flume, slide } = await rides(), tracks = [lift, flume, slide], tops = [], wall = [], big = new Columns();
@@ -134,11 +142,11 @@ export async function organs() {
   // The steps: their tops are met from above alone, as the ground's are.
   for (const p of stair) {
     const i = stair.indexOf(p), n = i + 1 < stair.length ? stair[i + 1] : null, c = Array.from({ length: 6 }, (_, j) => { const b = p.a + ((j + 0.5) * PI) / 3; return [p.x + cos(b) * p.R, p.y, p.z + sin(b) * p.R]; });
-    big.put(p.x, p.z, p.R, p.y, (turns(p.a).filter((t) => t.r > p.rad + 6).at(-1)?.y ?? -16) - 8, { kind: large(p.k) ? KIND.rest : KIND.stair, turn: p.a, seed: ((p.k + 1000) % 12) / 12 });
+    big.put(p.x, p.z, p.R, p.y, (turns(p.a).filter((t) => t.r > p.rad + 6).at(-1)?.y ?? -16) - 8, p.k >= 0 && p.k < FIRST ? { kind: KIND.first, turn: p.a, seed: p.k / FIRST } : { kind: large(p.k) ? KIND.rest : KIND.stair, turn: p.a, seed: ((p.k + 1000) % 12) / 12 });
     for (let j = 2; j < 6; j++) tops.push([c[0], c[j], c[j - 1]]);
     if (!n) continue;
     // Behind the stair the cliff, and on it a ledge under the stair's next turn: who falls comes to the stair again.
-    const mid = (q, dr, y) => [cos(q.a) * (q.rad + dr), y, sin(q.a) * (q.rad + dr)], up = [p, n].map((q) => turns(q.a).find((t) => t.r < q.rad - 6) ?? { r: SUMMIT - 3, y: TOP });
+    const mid = (q, dr, y) => [cos(q.a) * (q.rad + dr), y, sin(q.a) * (q.rad + dr)], up = [p, n].map((q) => turns(q.a).find((t) => t.r < q.rad - 6) ?? { r: SUMMIT - 6, y: TOP });
     const back = (q, r, y) => [cos(q.a) * r, y, sin(q.a) * r], brow = (q, u) => [q.rad - 6 > u.r + 4 ? q.rad - 6 : u.r + 3.6, u.y - 3.2];
     const [b0, y0] = brow(p, up[0]), [b1, y1] = brow(n, up[1]);
     strip(mid(p, -3.7, p.y - 1), mid(n, -3.7, n.y - 1), back(n, b1, y1), back(p, b0, y0));
@@ -147,6 +155,8 @@ export async function organs() {
     strip(mid(p, 3.2, p.y - 1.1), mid(n, 3.2, n.y - 1.1), mid(n, -3.7, n.y - 1), mid(p, -3.7, p.y - 1));
     if (!turns(p.a).some((t) => t.r > p.rad + 6)) strip(mid(p, 3.2, -30), mid(n, 3.2, -30), mid(n, 3.2, n.y - 1.1), mid(p, 3.2, p.y - 1.1));
   }
+  // A floor all round the summit's edge, that nobody falls in where the stair comes to its end.
+  for (let i = 0; i < 24; i++) { const at = (k, r) => [cos((k / 24) * TURN) * r, TOP - 1.7, sin((k / 24) * TURN) * r]; strip(at(i, 22.6), at(i + 1, 22.6), at(i + 1, 13), at(i, 13)); }
   // Where the stair begins, the end of its first turn is shut too.
   {
     const p = stair[0], u = turns(p.a).find((t) => t.r < p.rad - 6), at = (r, y) => [cos(p.a) * r, y, sin(p.a) * r], line = [at(u.r + 2, -30), at(p.rad + 3.2, -30), at(p.rad + 3.2, p.y - 1.1), at(p.rad - 3.7, p.y - 1), at(max(p.rad - 6, u.r + 4), u.y - 3.2), at(u.r + 2, u.y - 1.5)];
@@ -182,12 +192,11 @@ export async function organs() {
   const last = stair.at(-1).a;
   for (let i = 0; i < 26; i++) {
     const a = (i / 26) * TURN, off = (b) => abs(atan2(sin(a - b), cos(a - b)));
-    if (off(0) < 0.75 || off(PI) < 0.45 || off(-PI / 2) < 0.3 || off(PI / 2) < 0.75 || off(last) < 0.55 || off(last - 0.35) < 0.5) continue;
+    if (off(0) < 1.2 || off(PI) < 0.45 || off(PI * 0.75) < 0.3 || off(PI / 2) < 0.75 || off(last) < 0.55 || off(last - 0.35) < 0.5) continue;
     const y = TOP + 8 + 34 * abs(sin(i * 1.9)) ** 2, r = 17.4 + 1.2 * (i % 2);
     big.put(cos(a) * r, sin(a) * r, 1.9, y, TOP - 30, { turn: a }); block(cos(a) * r, sin(a) * r, 1.9, y, TOP - 4, a);
   }
-  // One stands over all the others, and carries the beacon: too high to hop to.
-  const NEEDLE = [0, TOP + 34, -18];
+  // One stands over all the others, too high to hop to, with a crystal on it.
   big.put(NEEDLE[0], NEEDLE[2], 2.4, NEEDLE[1], TOP - 40); block(NEEDLE[0], NEEDLE[2], 2.4, NEEDLE[1], TOP - 4);
   for (let k = 0; k < 6; k++) big.put(NEEDLE[0] + cos((k * PI) / 3) * 3.6, NEEDLE[2] + sin((k * PI) / 3) * 3.6, 1.6, NEEDLE[1] - 7 - 3.4 * k, TOP - 40);
   await breath();
@@ -216,6 +225,12 @@ export async function organs() {
     // In that turned frame a hexagon's corners are elsewhere; a circle's worth of it is enough.
     for (const [d, y] of [[34, 13], [22, 38], [11, 70]]) block(x, z, d * k, y * k, -24, x);
   }
+  landmark.push({ mesh: 'crystal', x: NEEDLE[0], y: NEEDLE[1] + 3.4, z: NEEDLE[2] });
+  // Gates that grew by themselves, the first of them on the way from where one begins to the stair's foot.
+  for (const [x, z, yaw, k] of [[300, -76, 1.35, 0.95], [-352, -20, 1.5, 1.1], [70, 372, 0.2, 1], [96, -376, 0.25, 1.1]]) {
+    landmark.push({ mesh: 'gate', x, y: 0, z, yaw, scale: k });
+    for (const side of [-1, 1]) block(x + cos(yaw) * side * 23.6 * k, z + sin(yaw) * side * 23.6 * k, 6 * k, 12 * k, -26, yaw);
+  }
   for (let i = 0; i < 34; i++) landmark.push({ mesh: 'gull', x: 0, y: 60 + 250 * roll(i, 2), z: 0, yaw: i * 2.4, scale: 1.5, seed: (i + 0.5) / 34 });
   await breath();
   const mesh = big.mesh;
@@ -232,17 +247,16 @@ export async function organs() {
     for (let i = max(FROM, floor(k) - 1); i <= min(STEPS, Math.ceil(k) + 2); i++) { const p = stair[i - FROM], up = p.y - py; if (up > -0.2 && up < 1.5 && hypot(px - p.x, pz - p.z) < p.R + 0.4) return { x: mx + p.x, y: my + p.y, z: mz + p.z, r: p.R, size: large(i) ? 2 : 1, kind: 0, seed: roll(i) }; }
     return null;
   };
-  return { meshes: { organ: mesh, small: small.mesh }, landmark, tracks, near, under, reach: 418, beacon: [NEEDLE[0], NEEDLE[1] + 4, NEEDLE[2]] };
+  return { meshes: { organ: mesh, small: small.mesh }, landmark, tracks, near, under, reach: 418, beacon: BEACON };
 }
 
-/** What is strewn: a heap of columns, a few low ones, and a gate that grew by itself. */
+/** What stands and flies about: columns no higher than a step is, a gate, a gull, and the crystal. */
 export async function strewn() {
-  const heap = new Columns().patch(13, 1.7, (x, z, d) => (d > 0.55 + 0.5 * group(x, z, 5) ? null : 1 + 25 * (1 - d) ** 1.5 * (0.35 + 0.65 * group(x, z, 5)) + 1.5 * roll(x, z)), -4);
+  const low = new Columns().patch(5.4, 1.35, (x, z) => (roll(x, z + 4) < 0.25 ? null : 0.15 + 0.7 * roll(z, x)), -4);
   await breath();
-  const low = new Columns().patch(5.4, 1.35, (x, z, d) => (roll(x, z + 4) < 0.25 ? null : 0.4 + 5 * (1 - d) * roll(z, x)), -4);
   const gate = new Columns();
   for (let i = -9; i <= 9; i++) for (let j = -2; j <= 2; j++) {
-    const x = (i + (j & 1) / 2) * 3.1, z = j * 2.7, u = x / 19, top = 27 - 17 * u * u + 3.5 * roll(i, j) - 1.5 * abs(j), hole = abs(x) < 18 ? 19 * sqrt(1 - (x / 18) ** 2) + 1.6 * roll(j, i) : -4;
+    const x = (i + (j & 1) / 2) * 3.1, z = j * 2.7, u = x / 19, top = 27 - 17 * u * u + 3.5 * roll(i, j) - 1.5 * abs(j), hole = abs(x) < 18 ? 19 * sqrt(1 - (x / 18) ** 2) + 1.6 * roll(j, i) : -26;
     if (top - hole > 1.5) gate.put(x, z, 1.76, abs(x) < 18 ? top : top * (0.35 + 0.5 * roll(i, j + 9)), hole, { under: hole > 0 });
   }
   await breath();
@@ -250,5 +264,7 @@ export async function strewn() {
   // Flying along -z: a body, and wings in two parts whose tips are told by the paint.
   tri([0, 0, -0.75, 0], [-0.13, 0, 0, 0], [0.13, 0, 0, 0]); tri([-0.13, 0, 0, 0], [0, 0, 0.7, 0], [0.13, 0, 0, 0]);
   for (const s of [-1, 1]) { tri([0.08 * s, 0, -0.3, 0], [0.95 * s, 0, -0.42, 0.5], [0.08 * s, 0, 0.15, 0]); tri([0.95 * s, 0, -0.42, 0.5], [0.9 * s, 0, 0, 0.5], [0.08 * s, 0, 0.15, 0]); tri([0.95 * s, 0, -0.42, 0.5], [2 * s, 0, 0.12, 1], [0.9 * s, 0, 0, 0.5]); }
-  return { heap: heap.mesh, low: low.mesh, gate: gate.mesh, gull: new Float32Array(gull) };
+  const crystal = [], put = (a, b, c, tone) => { const u = b.map((v, k) => v - a[k]), v = c.map((q, k) => q - a[k]), n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]], l = hypot(...n); for (const p of [a, b, c]) crystal.push(...p, ...n.map((q) => q / l), 0, tone, KIND.crystal + 0.5, 1); };
+  for (let i = 0; i < 6; i++) { const [p, q] = [i, i + 1].map((k) => [cos((k * PI) / 3) * 0.95, 0.3, sin((k * PI) / 3) * 0.95]); put([0, 2.5, 0], q, p, i / 6); put([0, -1.7, 0], p, q, (i + 0.5) / 6); }
+  return { low: low.mesh, gate: gate.mesh, gull: new Float32Array(gull), crystal: new Float32Array(crystal) };
 }
