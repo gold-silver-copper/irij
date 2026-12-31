@@ -7,9 +7,9 @@
 // Their triangles are what is drawn and what is ridden.
 
 import { METRE } from './body.js';
-import { PITCH, STOREY, roll } from './field.js';
+import { PITCH, STOREY, cellOf, isle, rideAt, roll } from './field.js';
 import { triangle } from './solid.js';
-import { cross, dot, sub, unit } from './vec.js';
+import { along, cross, dot, sub, unit } from './vec.js';
 
 /** The rise of a face to its run: 53.5 degrees, a normal 0.6 up. */
 const STEEP = 1.35;
@@ -77,6 +77,88 @@ class Feather {
   }
 }
 
+/** How long a piece of a ride is, and the side of the boxes the pieces are filed by (m). */
+const STEP = 6, BOX = 48;
+/** A line across a ride, from one lip by the bottom to the other: out to the side and up (m), `s` metres on and `left` before the end. */
+const ACROSS = {
+  // The outer bank carries who is fast. The inner one is high only where one drops in.
+  corkscrew: (s, left) => { const more = 1 - smooth(0, 180, s), less = clamp((left + 1) / 70) ** 0.7, i = (5 + 24 * more) * less, o = (27 + 14 * more) * less; return [[-i, STEEP * i], [0, 0], [o, STEEP * o]]; },
+  // Closed over, but for a slit.
+  tube: (s, left) => { const less = clamp((left + 1) / 60) ** 0.7, w = 14 * less * (1 + 0.9 * (1 - smooth(0, 90, s))), wall = [[w, STEEP * w], [w + 3 * less, STEEP * w + 11 * less], [w - 5 * less, STEEP * w + 20 * less]]; return [...wall.map(([a, b]) => [-a, b]).reverse(), [0, 0], ...wall]; },
+  pipe: (s, left) => { const w = 25 * clamp((Math.min(s, left) + 6) / 40) ** 0.5; return [[-w, STEEP * w], [0, 0], [w, STEEP * w]]; },
+  drop: (s, left) => { const w = 48 * clamp((s + 25) / 60) ** 0.5 * clamp((left + 2) / 120) ** 0.6; return [[-w, STEEP * w], [0, 0], [w, STEEP * w]]; },
+};
+ACROSS['great pipe'] = ACROSS.pipe;
+/** The great ride of an island: a gutter of steep faces along its line. */
+class Ride {
+  constructor(it) {
+    this.kind = it.ride;
+    this.rings = [];
+    this.boxes = new Map();
+    this.pieces = new Map();
+    let t = 0, long = 0, last = null;
+    for (;;) {
+      const { at, out, up } = rideAt(it, t), h = t < 0.5 ? 1e-4 : -1e-4, on = sub(rideAt(it, t + h).at, at).map((v) => v * Math.sign(h));
+      if (last) long += Math.hypot(...sub(at, last));
+      last = at;
+      this.rings.push({ at, out, up, on: unit(on), s: long });
+      if (t === 1) break;
+      t = Math.min(1, t + (STEP * 1e-4) / Math.hypot(...on));
+    }
+    this.count = this.rings.length - 1;
+    this.long = long;
+    for (const r of this.rings) {
+      const line = ACROSS[it.ride](r.s, long - r.s), low = line.length >> 1, p = ([a, b]) => along(along(r.at, r.out, a), r.up, b);
+      r.ring = [...line, [0, -3.5 * clamp((long - r.s) / 40) - 0.4]].map(p);
+      // How far each corner is from the bottom, along the faces.
+      r.far = line.map((_, k) => { let d = 0; for (let n = Math.min(k, low); n < Math.max(k, low); n++) d += Math.hypot(line[n][0] - line[n + 1][0], line[n][1] - line[n + 1][1]); return d; });
+      r.far.push(0);
+    }
+    this.low = this.rings[0].ring.length >> 1;
+    const all = this.rings.flatMap((r) => r.ring);
+    [this.lo, this.hi] = [Math.min, Math.max].map((f) => [0, 1, 2].map((k) => all.reduce((m, p) => f(m, p[k]), all[0][k])));
+    this.mid = this.lo.map((v, k) => (v + this.hi[k]) / 2);
+    this.round = Math.hypot(...sub(this.hi, this.mid));
+    for (let n = 0; n < this.count; n++) {
+      const about = [...this.rings[n].ring, ...this.rings[n + 1].ring], [a, b] = [Math.min, Math.max].map((f) => [0, 1, 2].map((k) => Math.floor(f(...about.map((p) => p[k])) / BOX)));
+      for (let x = a[0]; x <= b[0]; x++) for (let y = a[1]; y <= b[1]; y++) for (let z = a[2]; z <= b[2]; z++) { const key = `${x} ${y} ${z}`; if (!this.boxes.has(key)) this.boxes.set(key, []); this.boxes.get(key).push(n); }
+    }
+  }
+  /** Its faces between two rings: the corners each is between, and the middle of what it faces, or turns its back to when it is an `under` one. */
+  faces(n) {
+    const [a, b] = [this.rings[n], this.rings[n + 1]], last = a.ring.length - 1, to = along(a.at, a.up, 14);
+    // A tube is walls and nothing under them. Its upper ones are left out where one comes in and goes out, and for a window here and there.
+    const open = last === 7 && (a.s < 90 || this.long - b.s < 60 || a.s % 130 > 95);
+    return a.ring.map((_, k) => ({ a, b, k, m: (k + 1) % (last + 1), under: k >= last - 1, to })).filter(({ k }) => last !== 7 || (open ? k === 2 || k === 3 : k < 6));
+  }
+  piece(n) {
+    let held = this.pieces.get(n);
+    if (!held) {
+      held = this.faces(n).flatMap(({ a, b, k, m, under, to }) => [[a.ring[k], a.ring[m], b.ring[m]], [a.ring[k], b.ring[m], b.ring[k]]].map(([p, q, r]) => (dot(cross(sub(q, p), sub(r, p)), sub(to, p)) > 0 === under ? [p, r, q] : [p, q, r])))
+        .map((t) => triangle(...t.map((p) => p.map((v) => v * METRE)), true)).filter(Boolean).map(sharp);
+      this.pieces.set(n, held);
+    }
+    return held;
+  }
+  near(a, b, near) {
+    if ([0, 1, 2].some((k) => b[k] < this.lo[k] - 1 || a[k] > this.hi[k] + 1)) return;
+    const seen = new Set(), [p, q] = [a, b].map((v) => v.map((x) => Math.floor(x / BOX)));
+    for (let x = p[0]; x <= q[0]; x++) for (let y = p[1]; y <= q[1]; y++) for (let z = p[2]; z <= q[2]; z++) for (const n of this.boxes.get(`${x} ${y} ${z}`) ?? []) if (!seen.has(n)) { seen.add(n); near.push(...this.piece(n)); }
+  }
+  shape() {
+    const out = [], base = this.rings[0].at;
+    for (let n = 0; n < this.count; n++) for (const { a, b, k, m, under, to } of this.faces(n)) {
+      const corner = (r, c) => {
+        const across = sub(r.ring[m], r.ring[k]), normal = unit(cross(across, r.on)) ?? r.up, up = dot(normal, sub(to, r.ring[c])) > 0 === under ? normal.map((v) => -v) : normal, lip = r.far[c <= this.low ? 0 : r.far.length - 2];
+        return [...sub(r.ring[c], base), ...up, r.far[c], -1 - r.s, under && c === r.far.length - 1 ? lip : lip - r.far[c], under ? 1 : 0];
+      };
+      const [p, q, r, s] = [corner(a, k), corner(a, m), corner(b, m), corner(b, k)];
+      out.push(p, q, r, p, r, s);
+    }
+    return { base, vertices: new Float32Array(out.flat()), n: out.length };
+  }
+}
+
 /** How far a storey's lines stand aside. */
 const aside = (k) => (k & 1 ? PITCH / 2 : 0);
 /** The feathers of the way from one crossing of a storey to the next, by the number of its line and its own along that. */
@@ -131,6 +213,12 @@ export class Feathers {
     }
     return held;
   }
+  /** The ride of an island, by its lattice and its cell; nothing where there is none. */
+  ride(i, id) {
+    const key = `ride ${i} ${id}`;
+    if (!this.held.has(key)) { const it = isle(i, id); this.held.set(key, it && new Ride(it)); }
+    return this.held.get(key);
+  }
   /** Those that reach into a box (m). */
   *about(a, b) {
     for (let k = Math.floor((a[1] - 200) / STOREY); k <= Math.floor((b[1] + 40) / STOREY); k++) for (const axis of [0, 1]) {
@@ -148,6 +236,7 @@ export class Feathers {
   near(lo, hi, near) {
     const [a, b] = [lo, hi].map((p) => p.map((v) => v / METRE)), mid = a.map((v, i) => (v + b[i]) / 2);
     if (Math.max(Math.abs(mid[0]), Math.abs(mid[2])) < 30 && a[1] < 200 && b[1] > 100) near.push(...this.table);
+    for (const i of [0, 1]) this.ride(i, cellOf(i, mid))?.near(a, b, near);
     for (const f of new Set(this.about(a, b))) {
       if (b[1] < f.low || a[1] > f.high) continue;
       const [t, across] = f.along(mid), half = (Math.abs(f.dx) * (b[0] - a[0]) + Math.abs(f.dz) * (b[2] - a[2])) / 2;

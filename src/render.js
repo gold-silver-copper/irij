@@ -5,7 +5,7 @@
 
 import { METRE } from './body.js';
 import { tableShape } from './feathers.js';
-import { DECK, DECKS, FIELD, PITCH, STOREY, SUNWARD } from './field.js';
+import { DECK, DECKS, FIELD, PITCH, STOREY, SUNWARD, cellOf, isle } from './field.js';
 import { COVER, bind, cover, picture, program, settled, target, upload } from './gl.js';
 import { GRAIN, VIEW } from './ground.js';
 import { cross, sub, unit } from './vec.js';
@@ -108,12 +108,12 @@ void main() {
   vec3 film = 0.5 + 0.5 * cos(6.2831853 * (vec3(0.0, 0.33, 0.62) + face * 0.9 + across * 0.018));
   vec3 body = mix(hours[5] * 0.10 + hours[4] * 0.16, film * hours[5] * 0.32, 0.45) * (0.72 + 0.28 * silk * (1.0 - smoothstep(0.5, 2.0, fwidth(barb))));
   float sun = max(dot(m, SUN), 0.0);
-  vec3 c = body * (hours[3] * sun * 0.62 + mix(hours[4], hours[0] + hours[1] * 0.6, 0.5 + 0.5 * m.y) * 1.1);
+  vec3 c = body * (hours[3] * sun * 0.62 / (1.0 + 1.5 * sun * sun) + mix(hours[4], hours[0] + hours[1] * 0.6, 0.5 + 0.5 * m.y) * 1.1);
   vec3 r = reflect(d, m);
   c += dome(normalize(vec3(r.x, abs(r.y) + 0.02, r.z))) * fresnel * 0.62;
   // The sheen runs across the barbs, as it does on silk.
   vec3 h = normalize(SUN - d);
-  c += hours[3] * (0.10 * pow(max(dot(m, h), 0.0), 60.0) + 0.02 * pow(max(dot(m, h), 0.0), 8.0));
+  c += hours[3] / (1.0 + 2.0 * sun) * (0.10 * pow(max(dot(m, h), 0.0), 60.0) + 0.02 * pow(max(dot(m, h), 0.0), 8.0));
   vec3 glow = hours[5] * 1.25;
   float quill = 1.0 - smoothstep(0.10, 0.10 + max(0.25, fwidth(across)), across), rim = exp(-edge * 1.7) * 0.8 + (1.0 - smoothstep(0.18, 0.18 + max(0.15, fwidth(edge)), edge)) * 1.4;
   c += glow * (fine * 0.22 + main_ * 0.55 + quill * 1.3 + rim) * (on.w > 0.5 ? 0.35 : 1.0);
@@ -465,6 +465,15 @@ export class Renderer {
         const far = Math.hypot(over * 1.15, aside, on);
         if (far < AHEAD) this.wanted.push({ key: `${axis} ${line} ${n} ${k}`, at: [axis, line, n, k], far });
       }
+      // The rides of the islands about.
+      const near = Math.ceil(AHEAD / PITCH);
+      for (const i of [0, 1]) {
+        const home = cellOf(i, eye);
+        for (let x = -near; x <= near; x++) for (let y = -near; y <= near; y++) for (let z = -near; z <= near; z++) {
+          const id = [home[0] + x, home[1] + y, home[2] + z], far = Math.hypot(...id.map((v, k) => (v + 0.5 + i / 2) * PITCH - (k === 1 ? PITCH / 2 : 0) - eye[k])) - 300;
+          if (far < AHEAD && isle(i, id)) this.wanted.push({ key: `ride ${i} ${id}`, ride: [i, id], far });
+        }
+      }
       this.wanted.sort((a, b) => a.far - b.far);
       const keep = new Set(this.wanted.map((w) => w.key));
       for (const [key, held] of meshes) if (key !== 'table' && !keep.has(key)) { for (const m of held) { gl.deleteVertexArray(m.vao); gl.deleteBuffer(m.b); } meshes.delete(key); }
@@ -472,6 +481,11 @@ export class Renderer {
     let made = 0;
     for (const w of this.wanted) {
       if (meshes.has(w.key)) continue;
+      if (w.ride) {
+        const f = all.ride(...w.ride);
+        meshes.set(w.key, [Object.assign(upload(gl, f.shape()), { mid: f.mid, round: f.round })]);
+        break;
+      }
       meshes.set(w.key, all.way(...w.at).map((f) => {
         const from = f.at(0), to = f.at(f.long), mid = [(from.x + to.x) / 2, (f.low + f.high) / 2, (from.z + to.z) / 2];
         return Object.assign(upload(gl, f.shape()), { mid, round: Math.hypot(f.long / 2, (f.high - f.low) / 2, f.wide + 45) });

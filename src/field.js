@@ -15,7 +15,7 @@ export const PITCH = 1792;
 export const STOREY = PITCH / 2, MIDDLE = 170;
 /** A cloud's middle, and how far up the next one is. */
 export const DECK = -20, DECKS = STOREY * 4;
-const SEED = 29312, REACH = 640, STRAYS = 55, HALO = { wide: 170, high: 260 - MIDDLE, thick: 4 }, times = (a, b) => Math.imul(a, b) >>> 0;
+const SEED = 29312, REACH = 610, STRAYS = 55, HALO = { wide: 170, high: 260 - MIDDLE, thick: 4 }, times = (a, b) => Math.imul(a, b) >>> 0;
 /** 32 bits for three whole numbers, as the card has them. */
 function bitsOf(x, y, z, salt) {
   let h = (times(x, 0x8DA6B343) ^ times(y, 0xD8163841) ^ times(z, 0xCB1AB31F) ^ times(SEED + salt, 0x27D4EB2F)) >>> 0;
@@ -25,12 +25,46 @@ function bitsOf(x, y, z, salt) {
 }
 /** A number from 0 to 1 for three whole ones. */
 export const roll = (x, y, z, salt = 0) => (bitsOf(x, y, z, salt) >>> 8) / 16777216;
+/** The island of one of the two lattices whose cell a place is in: its middle, how far it reaches, and what its numbers say; or nothing. */
+export function isle(i, id) {
+  const b = bitsOf(...id, i * 2), m = bitsOf(...id, 1 + i * 2);
+  if (!(m & 3)) return null;
+  const r = REACH * (0.62 + (0.38 * ((b >>> 8) & 255)) / 255);
+  return { at: id.map((v, k) => (v + 0.5 + i / 2) * PITCH + (k === 1 ? MIDDLE - PITCH / 2 : 0) + (((m >>> [8, 16, 12][k]) & 255) / 127.5 - 1) * STRAYS), r, bits: b, ride: RIDES[((m >>> 2) % 22) % 17], turn: ((b >>> 24) / 255) * 2 * Math.PI };
+}
+export const cellOf = (i, p) => p.map((v, k) => Math.floor((v - (k === 1 ? MIDDLE - PITCH / 2 : 0)) / PITCH - i / 2));
+
+// The great ride of an island, by its kind. A corkscrew goes round it from over
+// its top to its foot, a tube does so within it, closer and more often; a pipe
+// is the lower half of a ring that stands upright; a drop is one plunge over the
+// whole of it and a leap. All in shares of how far the island reaches.
+const SPIN = { a: 0.35, top: 0.98, foot: -0.80, over: 1.12 }, falls = SPIN.top - SPIN.foot;
+const ROUND = { corkscrew: { wide: 0.86, rounds: 1.5, more: 0.75, clear: 43, up: 15 }, tube: { wide: 0.52, rounds: 2.75, more: 1, clear: 31, up: 13 } };
+const PIPE = { clear: 44, up: 14 }, FALL = { from: -0.62, top: 0.95, low: -0.42, long: 1.25, end: 0.97, clear: 78, up: 34 }, steep = (FALL.top - FALL.low) / FALL.long ** 2;
+/** A pipe's half width: just within the ring, whose two kinds are not alike. */
+const pipes = (r, ride) => r * (ride === 'pipe' ? 0.345 : 0.56);
+/** What each of the seventeen kinds has, in the order of the card's own list below. */
+const RIDES = ['corkscrew', 'corkscrew', 'corkscrew', 'corkscrew', 'drop', 'drop', 'tube', 'tube', 'tube', 'tube', 'tube', 'tube', 'tube', 'pipe', 'great pipe', 'drop', 'corkscrew'];
+/** A place on an island's ride at a share of it, which way is out to a side of it, and which way is up from it. */
+export function rideAt({ at, r, bits, ride, turn }, t) {
+  if (ROUND[ride]) {
+    const { wide, rounds, more } = ROUND[ride], d = Math.sqrt(t * (1 + 2 * SPIN.a) + SPIN.a ** 2) - SPIN.a, y = SPIN.top - falls * d, far = wide * r * Math.sqrt(Math.max(0.2, 1 - (y / SPIN.over) ** 2));
+    const a = 2 * Math.PI * (((bits >>> 16) & 255) / 255 + ((bits >>> 8) & 1 ? 1 : -1) * (rounds + (more * (bits & 255)) / 255) * t);
+    return { at: [at[0] + far * Math.cos(a), at[1] + y * r, at[2] + far * Math.sin(a)], out: [Math.cos(a), 0, Math.sin(a)], up: [0, 1, 0] };
+  }
+  const [c, n] = [Math.cos(turn), Math.sin(turn)];
+  if (ride === 'drop') {
+    const h = FALL.from + (FALL.end - FALL.from) * t, low = FALL.from + FALL.long, y = FALL.low + steep * (h - low) ** 2, lean = 2 * steep * (h - low), l = Math.hypot(1, lean);
+    return { at: [at[0] - n * h * r, at[1] + y * r, at[2] - c * h * r], out: [c, 0, -n], up: [(n * lean) / l, 1 / l, (c * lean) / l] };
+  }
+  const a = Math.PI * t, R = pipes(r, ride);
+  return { at: [at[0] - c * Math.cos(a) * R, at[1] - Math.sin(a) * R, at[2] + n * Math.cos(a) * R], out: [n, 0, c], up: [c * Math.cos(a), Math.sin(a), -n * Math.cos(a)] };
+}
 /** Whether there is nothing but air within `r` metres of a place; `r` is less than the least room between two cells' islands. */
 export function empty(x, y, z, r) {
   for (const i of [0, 1]) {
-    const p = [x, y - MIDDLE + PITCH / 2, z].map((v) => v - (i * PITCH) / 2), id = p.map((v) => Math.floor(v / PITCH)), l = p.map((v, k) => v - (id[k] + 0.5) * PITCH);
-    const b = bitsOf(...id, i * 2), m = bitsOf(...id, 1 + i * 2), size = 0.62 + (0.38 * ((b >>> 8) & 255)) / 255;
-    if (m & 3 && Math.hypot(...l.map((v, k) => v - (((m >>> [8, 16, 12][k]) & 255) / 127.5 - 1) * STRAYS)) < REACH * size + r) return false;
+    const id = cellOf(i, [x, y, z]), it = isle(i, id), l = [x, y - MIDDLE + PITCH / 2, z].map((v, k) => v - (id[k] + 0.5 + i / 2) * PITCH);
+    if (it && Math.hypot(x - it.at[0], y - it.at[1], z - it.at[2]) < it.r + r) return false;
     const [a, c] = [0, 2].map((k) => l[k] - (l[k] > 0 ? 0.5 : -0.5) * PITCH);
     if ((bitsOf(id[0] + (l[0] > 0), id[1], id[2] + (l[2] > 0), 7 + i) & 7) === 0 && Math.abs(Math.hypot(a, c) - HALO.wide) < r + 6 && Math.abs(l[1] - HALO.high) < r + 6) return false;
   }
@@ -373,6 +407,27 @@ Skin island(int kind, vec3 q, float habit) {
   return spires(q);
 }
 
+/** How far inside the way of an island's ride a place is: p about its middle, q that turned as the island is; rideAt draws the same lines. */
+float ride(int kind, vec3 p, vec3 q, float r, uint bits) {
+  if (kind == 13 || kind == 14) {
+    float R = r * (kind == 13 ? ${pipes(1, 'pipe')} : ${pipes(1, 'great pipe')}), off = length(vec2(length(q.xy) - R + ${PIPE.up}.0, q.z));
+    return (${PIPE.clear}.0 - (q.y > 0.0 ? length(vec3(abs(q.x) - R + ${PIPE.up}.0, q.y, q.z)) : off)) * 0.9;
+  }
+  if (kind == 4 || kind == 5 || kind == 15) {
+    float h = -q.z / r - (${(FALL.from + FALL.long).toFixed(3)}), lean = ${(2 * steep).toFixed(4)} * h, over = q.y / r - (${FALL.low.toFixed(3)}) - ${steep.toFixed(4)} * h * h, l = sqrt(1.0 + lean * lean);
+    float past = max(max(${(-FALL.long).toFixed(3)} - h, h - ${(FALL.end - FALL.from - FALL.long).toFixed(3)}), 0.0) * r;
+    return (${FALL.clear}.0 - length(vec3(q.x, over * r / l - ${FALL.up}.0, past))) * 0.45;
+  }
+  bool tube = kind >= 6 && kind <= 12;
+  p.y -= tube ? ${ROUND.tube.up}.0 : ${ROUND.corkscrew.up}.0;
+  float y = p.y / r, down = (${SPIN.top.toFixed(2)} - y) / ${falls.toFixed(2)}, d = clamp(down, 0.0, 1.0);
+  float wide = (tube ? ${ROUND.tube.wide} : ${ROUND.corkscrew.wide}) * r * sqrt(max(0.2, 1.0 - y * y / ${(SPIN.over ** 2).toFixed(4)}));
+  float round_ = ((tube ? ${ROUND.tube.rounds} : ${ROUND.corkscrew.rounds.toFixed(2)}) + (tube ? ${ROUND.tube.more.toFixed(2)} : ${ROUND.corkscrew.more}) * float(bits & 255u) / 255.0) * TAU, way = ((bits >> 8u) & 1u) == 1u ? 1.0 : -1.0;
+  float off = atan(p.z, p.x) - float((bits >> 16u) & 255u) / 255.0 * TAU - way * round_ * d * (d + ${(2 * SPIN.a).toFixed(2)}) / ${(1 + 2 * SPIN.a).toFixed(2)};
+  off -= TAU * floor(off / TAU + 0.5);
+  float fall = ${(falls * (1 + 2 * SPIN.a)).toFixed(4)} * r / (round_ * (2.0 * d + ${(2 * SPIN.a).toFixed(2)})), lean = fall / wide;
+  return ((tube ? ${ROUND.tube.clear}.0 : ${ROUND.corkscrew.clear}.0) - length(vec3(length(p.xz) - wide, off * fall / sqrt(1.0 + lean * lean), max(abs(down - 0.5) - 0.5, 0.0) * ${falls.toFixed(2)} * r))) * 0.62;
+}
 /** The world at 'at' metres from the corner of cell 'home'. */
 Skin world(ivec3 home, vec3 at) {
   // Two lattices of cubes, each island of one in the middle of eight of the other's: the storeys go
@@ -404,11 +459,16 @@ Skin world(ivec3 home, vec3 at) {
   if (bound < best.d) {
     if (bound > 60.0) return Skin(bound, 0.0, 0.0);
     float habit = float(bits & 255u) / 255.0, size = 0.62 + 0.38 * float((bits >> 8u) & 255u) / 255.0, turn = float(bits >> 24u) / 255.0 * TAU;
+    vec3 whole = p;
     p.xz = mat2(cos(turn), sin(turn), -sin(turn), cos(turn)) * p.xz;
-    Skin rock = island(int(((more >> 2u) % 22u) % 17u), p / size, habit);
+    int kind = int(((more >> 2u) % 22u) % 17u);
+    float cut = ride(kind, whole, p, REACH * size, bits);
+    Skin rock = island(kind, p / size, habit);
     rock.d = max(rock.d * size * 0.94, bound);
     // Its paint: one of six, and a slow change over the whole of it.
     rock.tone = float((more >> 24u) % 6u) + clamp(0.10 + 0.62 * clamp(rock.tone, 0.0, 1.0) + 0.20 * clamp(0.5 + p.y / (REACH * size * 2.0), 0.0, 1.0), 0.0, 0.96);
+    // Cut out where the ride goes, and lit there, that it is seen from afar.
+    if (cut > rock.d) { rock.d = cut; rock.glow = 0.16; }
     if (rock.d < best.d) best = rock;
   }
   return best;

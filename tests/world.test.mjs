@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { METRE, still } from '../src/body.js';
 import { START } from '../src/feathers.js';
-import { DECK, STOREY } from '../src/field.js';
+import { DECK, STOREY, isle } from '../src/field.js';
 import { Run } from '../src/run.js';
 import { box, solid } from '../src/solid.js';
 import { length } from '../src/vec.js';
@@ -43,6 +43,34 @@ test('every climb about the start carries who stays on it up to the next storey,
     }
     assert.ok(t >= f.long - 25 && run.body.pos[1] / METRE > (k + 1) * STOREY, `${line} ${n} ${k}, side ${side}: up to ${t} m of ${f.long}`);
   }
+});
+/** One set down at the top of an island's ride, steering for the middle of its outer bank with the strafe keys: how it went. */
+function ridden(world, i, id, seconds) {
+  const f = world.feathers.ride(i, id), a = f.rings[4], run = new Run(world, { pos: a.at.map((v, k) => (v + a.up[k] * 9) * METRE), yaw: 0 });
+  run.body.vel = a.on.map((v) => v * 700);
+  let n = 4, rode = 0, sum = 0, ticks = 0;
+  for (; ticks < seconds * 100 && (f.kind.includes('pipe') || n < f.count - 2); ticks++) {
+    const { pos, vel } = run.body, p = pos.map((v) => v / METRE), far = (k) => length(f.rings[k].at.map((v, c) => v - p[c]));
+    while (n < f.count && far(n + 1) < far(n)) n++;
+    while (n > 0 && far(n - 1) < far(n)) n--;
+    const { at, out } = f.rings[n], side = (v) => v[0] * out[0] + v[2] * out[2], yaw = Math.atan2(vel[0], -vel[2]), want = 10 - side(p.map((v, c) => v - at[c])) - side(vel) / METRE / 2;
+    run.step({ ...still, yaw, side: Math.abs(want) > 1.5 ? Math.sign(want * (Math.cos(yaw) * out[0] + Math.sin(yaw) * out[2])) : 0 });
+    if (run.body.surf) rode++;
+    sum += length(run.body.vel);
+  }
+  return { through: n >= f.count - 2, rode: rode / 100, fast: sum / ticks, long: f.long };
+}
+test('every kind of great ride goes from its top to its end, and a pipe swings on', () => {
+  const world = new World(), seen = {};
+  for (let y = 0; y < 2; y++) for (let x = -2; x < 2; x++) for (let z = -2; z < 2; z++) for (const i of [0, 1]) {
+    const it = isle(i, [x, y, z]);
+    if (!it || (seen[it.ride] = (seen[it.ride] ?? 0) + 1) > 2) continue;
+    const went = ridden(world, i, [x, y, z], it.ride.includes('pipe') ? 30 : 100);
+    console.log(it.ride, `${went.rode.toFixed(1)} s on ${went.long.toFixed(0)} m, ${went.fast.toFixed(0)} u/s`);
+    if (it.ride.includes('pipe')) assert.ok(went.rode > 25 && went.fast > 700, `${it.ride} ${x} ${y} ${z} ${i}`);
+    else assert.ok(went.through && went.rode > { drop: 9, corkscrew: 25, tube: 35 }[it.ride], `${it.ride} ${x} ${y} ${z} ${i}: ${JSON.stringify(went)}`);
+  }
+  assert.equal(Object.keys(seen).length, 5);
 });
 test('who comes to rest in a crease is thrown out of it, the way they look', () => {
   const world = new World(), walls = solid([box([-1e4, -1e4, -1e4], [1e4, 0, 1e4])]), run = new Run({ trace: walls.trace, crease: world.crease }, { pos: [0, 100, 0], yaw: 0 });

@@ -101,6 +101,11 @@ function clip({ planes, face, shell }, a, delta, mins, maxs, t) {
       return;
     }
   }
+  // A shell has no inside to be in: who is through it is held by its front, and not stopped dead.
+  if (!startOut && shell) {
+    if (t.fraction > 0 && delta[0] * planes[0] + delta[1] * planes[1] + delta[2] * planes[2] < 0) { t.fraction = 0; t.normal = normal(0); }
+    return;
+  }
   if (!startOut) {
     t.startSolid = true;
     if (!endOut) { t.allSolid = true; t.fraction = 0; }
