@@ -5,13 +5,13 @@
 
 import { METRE } from './body.js';
 import { tableShape } from './feathers.js';
-import { DECK, DECKS, FIELD, PITCH, STOREY, SUNWARD } from './field.js';
+import { DECK, DECKS, FIELD, PITCH, STOREY, SUNWARD, cellOf, isle } from './field.js';
 import { COVER, bind, cover, picture, program, settled, target, upload } from './gl.js';
 import { GRAIN, VIEW } from './ground.js';
 import { cross, sub, unit } from './vec.js';
 
 /** How far the world is seen (m), the nearest thing drawn, and how far off feathers are. */
-const FAR = 8500, NEAR = 0.1, AHEAD = 2500;
+const FAR = 8500, NEAR = 0.2, AHEAD = 2500;
 /** Where the rays set out: a little short of where the ground's chunks end. */
 const START = VIEW * 0.85;
 /** The most dots that are drawn. */
@@ -100,7 +100,8 @@ float line(float x, float gap, float wide) {
 void main() {
   float t = length(v), across = max(on.x, 0.0), s = abs(on.y), edge = max(on.z, 0.0);
   vec3 d = v / t, m = normalize(n);
-  if (dot(m, d) > 0.0) m = -m;
+  // Two sides so thin would show through one another from afar.
+  if (dot(m, d) > 0.0) { if (on.w > 0.1) discard; m = -m; }
   float face = clamp(-dot(m, d), 0.0, 1.0), fresnel = 0.04 + 0.96 * pow(1.0 - face, 5.0);
   // Barbs that sweep back from the ridge, silk between them.
   float barb = s + across * 0.9, fine = line(barb, 2.0, 0.10) + 0.5 * line(barb, 0.5, 0.03), main_ = line(barb, 10.0, 0.30);
@@ -465,6 +466,15 @@ export class Renderer {
         const far = Math.hypot(over * 1.15, aside, on);
         if (far < AHEAD) this.wanted.push({ key: `${axis} ${line} ${n} ${k}`, at: [axis, line, n, k], far });
       }
+      // The rides of the islands about.
+      const near = Math.ceil(AHEAD / PITCH);
+      for (const i of [0, 1]) {
+        const home = cellOf(i, eye);
+        for (let x = -near; x <= near; x++) for (let y = -near; y <= near; y++) for (let z = -near; z <= near; z++) {
+          const id = [home[0] + x, home[1] + y, home[2] + z], far = Math.hypot(...id.map((v, k) => (v + 0.5 + i / 2) * PITCH - (k === 1 ? PITCH / 2 : 0) - eye[k])) - 300;
+          if (far < AHEAD && isle(i, id)) this.wanted.push({ key: `ride ${i} ${id}`, ride: [i, id], far });
+        }
+      }
       this.wanted.sort((a, b) => a.far - b.far);
       const keep = new Set(this.wanted.map((w) => w.key));
       for (const [key, held] of meshes) if (key !== 'table' && !keep.has(key)) { for (const m of held) { gl.deleteVertexArray(m.vao); gl.deleteBuffer(m.b); } meshes.delete(key); }
@@ -472,6 +482,11 @@ export class Renderer {
     let made = 0;
     for (const w of this.wanted) {
       if (meshes.has(w.key)) continue;
+      if (w.ride) {
+        const f = all.ride(...w.ride);
+        meshes.set(w.key, [Object.assign(upload(gl, f.shape()), { mid: f.mid, round: f.round })]);
+        break;
+      }
       meshes.set(w.key, all.way(...w.at).map((f) => {
         const from = f.at(0), to = f.at(f.long), mid = [(from.x + to.x) / 2, (f.low + f.high) / 2, (from.z + to.z) / 2];
         return Object.assign(upload(gl, f.shape()), { mid, round: Math.hypot(f.long / 2, (f.high - f.low) / 2, f.wide + 45) });

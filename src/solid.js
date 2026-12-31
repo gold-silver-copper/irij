@@ -63,8 +63,9 @@ export function sweep(pieces, a, delta, mins, maxs) {
 
 /** Source's CM_ClipBoxToBrush, with what a surface of many small facets needs. */
 function clip({ planes, face, shell }, a, delta, mins, maxs, t) {
-  if (shell && delta[0] * planes[0] + delta[1] * planes[1] + delta[2] * planes[2] > 0) return;
   const far = Math.sqrt(dot(delta, delta)), slack = SLACK * far, graze = GRAZE * far;
+  // Who goes off a shell's face or along it does not meet it, nor its edges: those would hold them for good.
+  if (shell && far && delta[0] * planes[0] + delta[1] * planes[1] + delta[2] * planes[2] >= -slack) return;
   let enter = -1, leave = 1, last = -1, hit = -1, startOut = false, endOut = false;
   // The face the hull is a hair behind, and the one it comes at from in front.
   let shallow = -1, shallowOff = 0, shallowToward = 0, front = -1, frontOff = 0, frontToward = 0;
@@ -101,6 +102,11 @@ function clip({ planes, face, shell }, a, delta, mins, maxs, t) {
       return;
     }
   }
+  // A shell has no inside to be in: who is through it is held by its front, and not stopped dead.
+  if (!startOut && shell) {
+    if (t.fraction > 0 && delta[0] * planes[0] + delta[1] * planes[1] + delta[2] * planes[2] < 0) { t.fraction = 0; t.normal = normal(0); }
+    return;
+  }
   if (!startOut) {
     t.startSolid = true;
     if (!endOut) { t.allSolid = true; t.fraction = 0; }
@@ -108,8 +114,9 @@ function clip({ planes, face, shell }, a, delta, mins, maxs, t) {
   }
   if (enter < leave && enter > -1 && enter < t.fraction) {
     t.fraction = enter;
-    // Within a hair of the face where it meets the triangle, it met the face.
-    t.normal = normal(front >= 0 && frontOff + frontToward * enter > -SHAVE ? front : hit);
+    // Within a hair of the face where it meets the triangle, it met the face. A shell's edges are
+    // seams, and no walls: who meets one is turned aside by its face, which they are coming at.
+    t.normal = normal(shell ? 0 : front >= 0 && frontOff + frontToward * enter > -SHAVE ? front : hit);
   }
 }
 

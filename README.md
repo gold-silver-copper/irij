@@ -15,6 +15,9 @@ The movement (Counter-Strike: Source's, step by step), the hook, and the world: 
 air in storeys without end, up and down as well as to every side. Those with flat faces stand on a corner, so that every
 upward face of them is a surf; their finest detail is paint, not holes. Threads of light run over what can be ridden.
 
+Every island has a great ride of its own, cut through its stone: a corkscrew round it, a tube through it, a pipe in it to
+swing in, or one great drop over it and a leap.
+
 Feathers, ridges with two steep faces, lead between them. From the crossings some climb to the storey above, and the
 light that goes up them carries who rides them; down them it is a fall of 900 m. Under every fourth storey lies a sea of
 cloud, to fall through. No crease holds anyone. The hours lie side by side

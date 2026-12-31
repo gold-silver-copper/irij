@@ -144,6 +144,18 @@ test('a triangle of a shell stops what comes at its front and lets out what is b
   assert.equal(t.trace([0, -100, 0], [0, 200, 0], MINS, [16, 62, 16]).fraction, 1);
 });
 
+test('who moves level into the edge of a top is not held by it', () => {
+  // A top at the height of the hull's middle, seen from above, and a move along it, exactly and as good as.
+  const top = solid([[[-100, 30, -100], [-100, 30, 100], [100, 30, 100]], [[-100, 30, -100], [100, 30, 100], [100, 30, -100]]].map((t) => triangle(...t, true)));
+  for (const sink of [0, 1e-13, -1e-13]) {
+    const b = new Body([-140, 0, 0]);
+    for (let i = 0; i < 60; i++) { b.vel = [900, sink, 0]; b.tryPlayerMove(top, 0.01); }
+    assert.ok(b.pos[0] > 300, `${sink}: held at ${b.pos}`);
+  }
+  // And one who comes down on it stands there.
+  const fall = top.trace([0, 60, 0], [0, -50, 0], MINS, [16, 62, 16]);
+  near(fall.end[1], 30 + SKIN, 1e-9);
+});
 test('the rope arrives and hangs, and a swing keeps its speed', () => {
   const swing = (vel, bite, secs) => {
     let pos = [0, 0, 0], long = null;
