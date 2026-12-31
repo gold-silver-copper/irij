@@ -5,6 +5,7 @@ import { test } from 'node:test';
 import { METRE } from '../src/body.js';
 import { KINDS, depth, kindOf, platforms } from '../src/map.js';
 import { Player } from '../src/player.js';
+import { Track, gutter } from '../src/ramps.js';
 import { World } from '../src/world.js';
 
 const keys = (...codes) => { const down = new Set(codes); return { down, hit: new Set(), axis: (a, b) => down.has(a) - down.has(b) }; };
@@ -75,6 +76,29 @@ test('every slope and climb about the start carries who stays on it from the gro
   }
   console.log(`${up} of ${all} rode up to the end`);
   assert.ok(all > 20 && up >= all * 0.93);
+});
+test('no crease holds anyone, whatever they press, and a rope does', () => {
+  const world = new World(), track = new Track({ path: (t) => { const a = t * 5; return { at: [Math.cos(a) * 90, 160 - 120 * t, Math.sin(a) * 90], out: [Math.cos(a), 0, Math.sin(a)] }; }, profile: () => gutter(9, 16) });
+  world.marks[0] = { tracks: [track], reach: 120 };
+  const held = [];
+  for (let n = 0; n < 240; n++) {
+    const r = track.rings[3 + ((n * 7) % (track.count - 8))], player = new Player(world, {}), hands = keys(...[[], ['KeyW'], ['KeyA'], ['KeyD']][n % 4]);
+    player.put([r.at[0], r.at[1] + depth(0, 0) + 1, r.at[2]], [0, 0, 0], n * 1.7);
+    let from = player.at, since = 0;
+    for (let i = 0; i < 700; i++) {
+      player.play(0.01, hands, () => {});
+      if (player.body.ground || Math.hypot(...player.at.map((v, k) => v - from[k])) > 0.3) { from = player.at; since = 0; } else if (++since > 100) { held.push(`${n} at ${from}`); break; }
+    }
+  }
+  assert.deepEqual(held, []);
+  // Hung on a rope one may hang.
+  const player = new Player(world, {}), hands = keys('Mouse0');
+  player.put([300, 60, 300], [0, 0, 0]);
+  Object.assign(player.hook, { state: 'bitten', claw: [300, 70, 300].map((v) => v * METRE), long: null });
+  for (let i = 0; i < 1500; i++) player.play(0.01, hands, () => {});
+  const was = player.at;
+  for (let i = 0; i < 200; i++) player.play(0.01, hands, () => {});
+  assert.ok(Math.hypot(...player.at.map((v, k) => v - was[k])) < 1, `${was} to ${player.at}`);
 });
 test('a body never comes to be nowhere, whatever is pressed', () => {
   const world = new World(), player = new Player(world, { jump: 2, dash: 2, slow: 1, wings: 2 }), codes = ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'Space', 'KeyC', 'Mouse0', 'Mouse2'];

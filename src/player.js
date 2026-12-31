@@ -59,7 +59,7 @@ export class Player {
     // Where only the ground is there is nothing to be stopped by: not the creases of the shallows either.
     if (!world.mark(this.at) && this.at[1] - depth(this.at[0], this.at[2]) < 1 && Math.hypot(before[0], before[2]) > 200 && this.speed < 0.5 * Math.hypot(before[0], before[2])) body.vel = [before[0], Math.max(0, body.vel[1]), before[2]];
     world.climb(body, TICK);
-    world.crease(body, yaw, TICK);
+    world.crease(body, yaw, TICK, hook.state === 'bitten');
     this.settle();
     const p = this.at, touches = body.ground || did?.jump;
     if (touches && (did?.jump || !wasGround)) {

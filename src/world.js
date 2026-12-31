@@ -9,8 +9,8 @@ import { along, dot } from './vec.js';
 
 /** What carries one up a climb (m/s²), as fast as this (m/s), unless one goes down it faster than that. */
 const LIFT = 46, CARRY = 62, SINKS = 12;
-/** At rest on a slope this long (s) one is thrown off it: up, and the way one looks (m/s). */
-const REST = 0.3, OFF = [20, 14];
+/** Within so little (m) for this long (s) one is thrown on: up, and the way one looks (m/s). */
+const NOWHERE = 0.05, REST = 0.3, OFF = [20, 14];
 /** The squares the shallows are made of. */
 const SQUARE = 6;
 const { floor, hypot, abs } = Math;
@@ -91,9 +91,10 @@ export class World {
     if (fast > -SINKS && fast < CARRY) body.vel = along(body.vel, way, Math.min(LIFT * dt, CARRY - fast) * METRE);
     return fast > -SINKS;
   }
-  /** No crease holds a body. Whether it was thrown out of one this tick. */
-  crease(body, yaw, dt) {
-    body.idle = body.surf && !body.ground && hypot(...body.vel) < 60 ? (body.idle ?? 0) + dt : 0;
+  /** No crease holds a body: one that gets nowhere, whatever its speed is said to be, and neither stands nor hangs on a rope. Whether it was thrown out of one this tick. */
+  crease(body, yaw, dt, hangs = false) {
+    if (body.ground || hangs || !body.rest || hypot(body.pos[0] - body.rest[0], body.pos[1] - body.rest[1], body.pos[2] - body.rest[2]) > NOWHERE * METRE) { body.rest = body.pos; body.idle = 0; return false; }
+    body.idle += dt;
     if (body.idle < REST) return false;
     body.idle = 0;
     body.vel = [Math.sin(yaw) * OFF[1], OFF[0], -Math.cos(yaw) * OFF[1]].map((v) => v * METRE);
