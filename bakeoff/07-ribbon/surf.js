@@ -1,8 +1,8 @@
 // Surf ramps: Λ ridges laid where one's flight comes down. Lengths here are
 // metres; the solid that the body is swept through is in Source's units.
 
-import { Body, METRE, PRESETS, STANDABLE } from '../shared/body.js';
-import { sweep, triangle } from '../shared/solid.js';
+import { Body, METRE, PRESETS } from './body.js';
+import { sweep, triangle } from './solid.js';
 import { add, along, cross, dot, length, mul, sub, unit } from '../shared/vec.js';
 
 /** Metres a second squared. */
@@ -10,7 +10,6 @@ export const FALL = PRESETS.surf.gravity / METRE;
 /** Rise to run of a face: its normal's up part is 0.61, too steep to stand on. */
 export const STEEP = 1.3;
 const LEAN = Math.hypot(1, STEEP), CELL = 512, STEP = 7, NOSE = 0.2;
-export const NORMAL_UP = 1 / LEAN;
 /** The way of a yaw and a pitch, and the level right of a yaw. */
 export const way = (yaw, pitch) => [Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), -Math.cos(yaw) * Math.cos(pitch)];
 export const right = (yaw) => [Math.cos(yaw), 0, Math.sin(yaw)];
@@ -27,8 +26,7 @@ export class Field {
   /** Three corners in metres, seen from their front. Gives the piece, for `remove`. */
   add(a, b, c) {
     const piece = triangle(mul(a, METRE), mul(b, METRE), mul(c, METRE), true);
-    // Of the planes over its edges those one could stand on are left out: a ridge is no floor.
-    if (piece) { piece.planes = piece.planes.filter((_, i, all) => i < 8 || all[i - (i % 4) + 1] < STANDABLE); piece.round = 0; this.reach(piece.min, piece.max, (k) => { const held = this.cells.get(k); if (held) held.push(piece); else this.cells.set(k, [piece]); }); }
+    if (piece) { piece.round = 0; this.reach(piece.min, piece.max, (k) => { const held = this.cells.get(k); if (held) held.push(piece); else this.cells.set(k, [piece]); }); }
     return piece;
   }
   remove(piece) { if (piece) this.reach(piece.min, piece.max, (k) => { const held = this.cells.get(k), i = held?.indexOf(piece) ?? -1; if (i >= 0) held.splice(i, 1); if (held && !held.length) this.cells.delete(k); }); }
@@ -49,16 +47,19 @@ export class Ramp {
   foot(k, side) { return add(along(k.p, right(k.yaw), side * this.run), [0, -this.run * STEEP, 0]); }
   put(p, yaw, pitch) {
     const was = this.knots[this.knots.length - 1], k = { p, yaw, pitch, s: this.long };
-    if (was) {
-      k.s = this.long += length(sub(p, was.p));
-      for (const side of this.face ? [this.face] : [1, -1]) {
-        const f0 = this.foot(was, side), f1 = this.foot(k, side), t = side > 0 ? [[was.p, k.p, f1], [was.p, f1, f0]] : [[was.p, f1, k.p], [was.p, f0, f1]];
-        for (const [a, b, c] of t) this.pieces.push(cross(sub(b, a), sub(c, a))[1] < 0 ? this.field.add(a, c, b) : this.field.add(a, b, c));
-      }
-    }
+    if (was) { k.s = this.long += length(sub(p, was.p)); this.join(was, k); }
     this.knots.push(k);
   }
+  /** The faces from one knot to the next. */
+  join(was, k) {
+    for (const side of this.face ? [this.face] : [1, -1]) {
+      const f0 = this.foot(was, side), f1 = this.foot(k, side), t = side > 0 ? [[was.p, k.p, f1], [was.p, f1, f0]] : [[was.p, f1, k.p], [was.p, f0, f1]];
+      for (const [a, b, c] of t) this.pieces.push(cross(sub(b, a), sub(c, a))[1] < 0 ? this.field.add(a, c, b) : this.field.add(a, b, c));
+    }
+  }
+  /** Out of the world, and back into it. */
   clear() { this.pieces.forEach((p) => this.field.remove(p)); this.pieces.length = 0; }
+  restore() { if (!this.pieces.length) this.knots.forEach((k, i, all) => { if (i) this.join(all[i - 1], k); }); return this; }
   /** The knot, not whole, that is nearest `s` along. */
   at(s) {
     const n = this.knots; let i = clamp(this.hint ?? 0, 0, n.length - 2);
@@ -67,6 +68,8 @@ export class Ramp {
     const a = n[i], b = n[i + 1], k = clamp((s - a.s) / (b.s - a.s || 1), 0, 1);
     return { p: add(mul(a.p, 1 - k), mul(b.p, k)), yaw: a.yaw + (b.yaw - a.yaw) * k, pitch: a.pitch + (b.pitch - a.pitch) * k };
   }
+  /** Too low at `p` ever to come down on it: under the foot of its faces there, or of its beginning. */
+  under(p) { const w = this.where(p), k = this.at(clamp(w.s, 0, this.long)); return w.s < this.long && p[1] < k.p[1] - this.run * STEEP - 1.5; }
   /** How far along a place is, how far right of the ridge, and how high over the face there. */
   where(p) {
     const n = this.knots; let best = Infinity, i = 0;
@@ -88,13 +91,15 @@ export const flight = (p, v, t) => ({ p: add(along(p, v, t), [0, -0.5 * FALL * t
 /**
  * Lays a ramp under a flight. `from`: { p, v } of leaving the last one. `air`: seconds
  * until it is met. `long`: metres after that. `turn`: radians to the right in all.
- * `side`: the face one comes down on. `fast`: the speed to leave it with.
+ * `side`: the face one comes down on. `fast`: the speed to leave it with. `after`: a ramp whose
+ * ridge this one goes on with in one straight line, so that both its faces are met alike.
+ * `held`: the key was not let go in the air.
  * Gives the ramp, with `land` and `leave` as { p, v } and the time between, `ride`.
  */
-export function lay(field, from, { air, long, turn = 0, side, fast, wide = 16, lead = 24, down = 0.5, face = 0, off = 0, rise = 0.24 }) {
-  const land = flight(from.p, from.v, air), flat = Math.hypot(land.v[0], land.v[2]), yaw = Math.atan2(land.v[0], -land.v[2]) + off;
+export function lay(field, from, { air, long, turn = 0, side, fast, wide = 16, lead = 24, down = 0.5, face = 0, rise = 0.24, after = null, held = false }) {
+  const land = flight(from.p, from.v, air), flat = Math.hypot(land.v[0], land.v[2]), yaw = after ? after.end : Math.atan2(land.v[0], -land.v[2]);
   lead = Math.min(lead, flat * air * 0.55); // Never back to where one comes from.
-  const ramp = new Ramp(field, wide, face), d = ramp.run * down;
+  const ramp = new Ramp(field, wide, face), d = after ? Math.abs(dot(sub(land.p, after.knots[after.knots.length - 1].p), right(yaw))) : ramp.run * down;
   // A fall bends under its own tangent: the ramp begins so much flatter that one comes in over its lip, and little is lost. It ends as the wanted speed asks.
   const p0 = clamp(Math.atan(land.v[1] / flat + (0.5 * FALL * lead) / flat ** 2 + 2.5 / lead), -0.95, 0.1), n = normal(yaw, p0, side), slid = along(land.v, n, -dot(land.v, n)), u = Math.max(8, dot(slid, way(yaw, p0)));
   const drop = (fast * fast - u * u) / (2 * FALL), mean = Math.asin(clamp(drop / long, -0.95, 0.5)), p1 = clamp(-2 * mean - p0, -0.8, rise), total = long + lead;
@@ -106,9 +111,9 @@ export function lay(field, from, { air, long, turn = 0, side, fast, wide = 16, l
     const s = i * each - lead, k = smooth(s / long), bend = clamp(s / long, 0, 1);
     p = along(p, way(y, a), each); a = s < 0 ? nose(s) : p0 + (p1 - p0) * k; y = yaw + turn * (bend * bend * (3 - 2 * bend)); ramp.put(p, y, a);
   }
-  Object.assign(ramp, { side, lead, yaw, end: y, landing: land }); Object.assign(ramp, tried(field, ramp, from));
-  // Where one is put back: clear of the face, for whose hull is in it is caught by every joint, at the speed it is meant for.
-  ramp.again = { p: add(land.p, [0, 0.95 - ramp.where(land.p).over, 0]), v: mul(way(yaw, p0), ramp.u || u), yaw };
+  Object.assign(ramp, { side, lead, yaw, end: y, landing: land, held }); Object.assign(ramp, tried(field, ramp, from));
+  // Where one is put back, on the face where the key one holds works: clear of it, at the speed it is meant for.
+  ramp.again = (on = side) => { const k = ramp.at(lead + 2), p = along(k.p, right(k.yaw), on * d); return { p: add(p, [0, 0.95 - ramp.where(p).over, 0]), v: mul(way(k.yaw, p0), ramp.u || u), yaw: k.yaw, side: on }; };
   return ramp;
 }
 
@@ -128,7 +133,7 @@ function tried(field, ramp, from) {
     if (met && t > met + 0.5 && w.over > 2.5) clean = false; // Over it is not on it.
     if (w.s >= ramp.long - 0.2 || (w.s > 2 && w.over < -4) || !clean) break;
     was = body.vel;
-    body.step(field, { yaw: k.yaw, fwd: 0, side: Math.abs(w.over) < 2 && w.s > -ramp.lead ? -side : 0, jump: false, duck: false }, PRESETS.surf);
+    body.step(field, { yaw: k.yaw, fwd: 0, side: ramp.held || (Math.abs(w.over) < 2 && w.s > -ramp.lead) ? -side : 0, jump: false, duck: false }, PRESETS.surf);
   }
   const p = mul(body.pos, 1 / METRE), w = ramp.where(p);
   return { leave: { p, v: mul(was, 1 / METRE) }, out: length(was) / METRE, u, ride: t - met, air: met, good: clean && met > 0 && w.s >= ramp.long - 0.3 && w.over > -2 };
@@ -142,18 +147,23 @@ function sure(field, ramp, from, before) {
 }
 /**
  * Lays ramps as `choose(i)` asks until one can be ridden by all of those; if none, the
- * last that could be ridden at all. `before`: the ramp that `from` leaves, if any. It
+ * last that could be ridden at all. `before`: the ramp that `from` leaves, if any. `fits`: what
+ * else is asked of one, for as long as there is a choice. It
  * gives way after each trial, so that a frame need not wait for all of it: run it with `atOnce`, or a step a frame.
  */
-export function* find(field, from, choose, before = null, tries = 16) {
+export function* find(field, from, choose, before = null, fits = () => true, tries = 24) {
+  // One that will do is kept in mind, not in the world, where the others would run into it.
   let kept = null;
   for (let i = 0; i < tries; i++) {
     const ramp = lay(field, from, choose(i)); ramp.from = from;
     yield;
-    if (sure(field, ramp, from, before)) { kept?.clear(); return ramp; }
+    const safe = sure(field, ramp, from, before);
+    if (safe && fits(ramp)) return ramp;
     yield;
-    if (ramp.good || !kept) { kept?.clear(); kept = ramp; } else ramp.clear();
+    ramp.clear();
+    if (!kept || (safe && !kept.safe) || (ramp.good && !kept.good)) { kept = ramp; kept.safe = safe; }
+    if (kept.safe && i > 13) break;
   }
-  return kept;
+  return kept.restore();
 }
 export function atOnce(work) { for (;;) { const { done, value } = work.next(); if (done) return value; } }

@@ -107,7 +107,7 @@ void main() {
 }`;
 // A ramp. Standing ones are slate in the moon's light with lit edges and lines across; one's own is hairs of light.
 const RAMP_V = `${AIR} uniform mat4 spin; uniform vec3 base; in vec4 where; in vec3 n; in vec2 how; out vec3 at, face; out vec3 mark; void main() { vec3 p = where.xyz + base; at = p + eye; face = n; mark = vec3(where.w, how); gl_Position = spin * vec4(p, 1); }`;
-const RAMP_F = `${AIR} uniform float own, long_, now; in vec3 at, face, mark; out vec4 o;
+const RAMP_F = `${AIR} uniform float own, long_, now, wide_, feet; in vec3 at, face, mark; out vec4 o;
 float band(float v, float w, float half_) { return smoothstep(w, 0.0, abs(v) - half_); }
 void main() {
   float age = now - mark.z; if (age < 0.0) discard;
@@ -115,8 +115,23 @@ void main() {
   float five = (fract(mark.x / 6.0 + 0.5) - 0.5) * 6.0, wide = (fract(mark.x / 30.0 + 0.5) - 0.5) * 30.0, lines = band(five, w, 0.05) * 0.34 * smoothstep(2.4, 0.5, w), broad = band(wide, w, 0.16) * smoothstep(9.0, 2.0, w);
   float edge = band(x - 1.0, xw, 0.014) + band(x, xw, 0.014) * 1.4 + band(mark.x, w, 0.14) + band(mark.x - long_, w, 0.14) * (1.0 - own), moonlit = max(dot(face, moon), 0.0), rim = pow(1.0 - abs(dot(face, v)), 3.0);
   vec3 c;
+  if (own > 1.5) { // The ghost of a stroke: its lines alone, broken, going on ahead.
+    if (edge + lines * 2.0 + broad < 0.25 || fract(mark.x / 5.0 - now * 1.6) > 0.62) discard;
+    o = vec4(into(glow * (0.9 + 0.5 * sin(now * 5.0)), at), 1); return;
+  }
   if (own < 0.5) {
-    c = haze * (0.80 + 0.6 * rim) + glow * (0.045 + 0.20 * moonlit); c *= mix(0.62, 1.0, smoothstep(4.0, 80.0, far)); if (top < 0.0) c = haze * 0.30;
+    // Veins of ink run down the slope with twigs and buds, which open and glow round one's feet.
+    float ds = mark.x - feet, L = ds < 0.0 ? smoothstep(-110.0, -8.0, ds) : smoothstep(46.0, 6.0, ds), aa = max(xw * wide_, 0.02), vein = 0.0, bud = 0.0, heart = 0.0, side = mark.y < 0.0 ? 3.7 : 0.0;
+    for (int i = 0; i < 3; i++) {
+      float n = float(i), m = (n + 0.5) / 3.0 + 0.055 * sin(mark.x * 0.105 + n * 2.1 + side) + 0.022 * sin(mark.x * 0.41 + n * 4.0 + side), t = mark.x / 7.0 + n * 0.37 + side, u = fract(t), g = mod(floor(t), 2.0) < 0.5 ? 1.0 : -1.0, d = x - m;
+      vein = max(vein, smoothstep(aa, 0.0, abs(d) * wide_ - 0.10 - 0.05 * sin(mark.x * 0.8 + n)));
+      vein = max(vein, smoothstep(aa, 0.0, abs(d - g * u * u * 0.12) * wide_ - 0.055 * (1.4 - u)) * step(u, 0.93));
+      vec2 b = vec2((u - 0.93) * 7.0, (d - g * 0.104) * wide_); float r = length(b), open = 0.26 + 0.62 * L * (0.72 + 0.28 * cos(atan(b.y, b.x) * 5.0));
+      bud = max(bud, smoothstep(aa, 0.0, r - open)); heart = max(heart, smoothstep(aa, 0.0, r - 0.16));
+    }
+    float quiet = smoothstep(210.0, 60.0, far);
+    c = haze * (0.80 + 0.6 * rim) + glow * (0.045 + 0.20 * moonlit); c *= mix(0.55, 1.0, smoothstep(4.0, 80.0, far));
+    c = mix(c, haze * 0.22 + deep * 0.20 * L, vein * quiet * 0.8); c = mix(c, mix(haze * 0.30, deep * 0.62, L), bud * quiet); c = mix(c, glow * 0.8, heart * L * quiet); if (top < 0.0) c = haze * 0.30;
     c += glow * (lines * 0.55 + broad * 0.75 + edge * 1.05) * (top < 0.0 ? 0.35 : 1.0);
   } else {
     float hairs = noise(vec2(mark.y * 13.0 + 40.0, mark.x * 0.030)) * 0.6 + noise(vec2(mark.y * 41.0, mark.x * 0.07)) * 0.4, hot = exp(-age * 1.1), old = exp(-age * 0.02);
@@ -256,11 +271,11 @@ export async function renderer(canvas) {
     drop(m) { gl.deleteBuffer(m.b); gl.deleteVertexArray(m.vao); },
     /** New corners of a strip, `from` to `to` counted in points of two corners. */
     refresh(s, data, from, to) { gl.bindBuffer(gl.ARRAY_BUFFER, s.b); gl.bufferSubData(gl.ARRAY_BUFFER, from * 2 * POINT * 4, data, from * 2 * POINT, (to - from) * 2 * POINT); },
-    /** `s`: view, back, eye, moon, mood, time, dt, plants [{ mesh, data, n, near }], strokes [{ strip, from, n }], ramps [{ mesh, own, long }], spin, sparks, rings, light, flash, playing, drift. */
+    /** `s`: view, back, eye, moon, mood, time, dt, plants [{ mesh, data, n, near }], strokes [{ strip, from, n }], ramps [{ mesh, own (1; 2 for a ghost), long, wide, feet: how far along one is on it }], spin, sparks, rings, light, flash, playing, drift. */
     draw(s) {
       // Late frames cost sharpness, not smoothness.
       late = s.dt > 0.0205 ? late + 1 : Math.max(0, late - 0.25); calm = s.dt < 0.0175 ? calm + 1 : 0;
-      if (late > 24 && scale > 0.55) { scale *= 0.88; late = 0; calm = 0; } else if (calm > 900 && scale < 1) { scale = Math.min(1, scale * 1.08); calm = 0; }
+      if (late > 24 && scale > 0.55) { scale *= 0.88; late = 0; calm = 0; } else if (calm > 200 && scale < 1) { scale = Math.min(1, scale * 1.13); calm = 0; }
       fit();
       const want = MOODS[s.mood % MOODS.length], k = 1 - Math.exp(-s.dt * 0.6);
       mood.forEach((c, i) => c.forEach((_, j) => { c[j] += (want[i][j] - c[j]) * k; }));
@@ -302,7 +317,7 @@ export async function renderer(canvas) {
       const a = use(P.sea, { size: [W, H] }); gl.uniform4fv(a.rings, s.rings); bind(gl, a, { mirror: T.mirror.t });
       gl.bindVertexArray(null); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 64 * 48);
       const q = use(P.ramp); gl.uniformMatrix4fv(q.spin, false, s.spin);
-      for (const it of s.ramps) { const b = it.mesh.base; if (!it.mesh.n) continue; gl.uniform3f(q.base, b[0] - s.eye[0], b[1] - s.eye[1], b[2] - s.eye[2]); gl.uniform1f(q.own, it.own); gl.uniform1f(q.long_, it.long); gl.bindVertexArray(it.mesh.vao); gl.drawArrays(gl.TRIANGLES, 0, it.mesh.n); }
+      for (const it of s.ramps) { const b = it.mesh.base; if (!it.mesh.n) continue; gl.uniform3f(q.base, b[0] - s.eye[0], b[1] - s.eye[1], b[2] - s.eye[2]); gl.uniform1f(q.own, it.own); gl.uniform1f(q.long_, it.long); gl.uniform1f(q.wide_, it.wide); gl.uniform1f(q.feet, it.feet); gl.bindVertexArray(it.mesh.vao); gl.drawArrays(gl.TRIANGLES, 0, it.mesh.n); }
       world(1); strokes(1);
       gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE); gl.depthMask(false);
       use(P.dust, { drift: s.drift, wide: H / W }); gl.bindVertexArray(null); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, 260);

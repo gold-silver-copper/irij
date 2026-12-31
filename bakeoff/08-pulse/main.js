@@ -5,14 +5,15 @@ import { play } from '../shared/play.js';
 import { add, along, dot, length } from '../shared/vec.js';
 import { Conductor, LAYERS } from './conductor.js';
 import { Course } from './course.js';
-import { camera, Rider } from './rider.js';
-import { Score } from './score.js';
+import { camera, faceOf, keyFor, Rider } from './rider.js';
+import { MOVEMENTS, Score } from './score.js';
+import { sheet } from './sheet.js';
 import { FALL, Field, flight, right, smooth, STEEP, way } from './surf.js';
 import { PALETTES, viewer } from './view.js';
 
 const FOV = (74 * Math.PI) / 180, TAU = Math.PI * 2;
-/** How far under the ramp ahead one is lost (m). */
-const LOST = 9;
+/** How long one is lost before one is back (s). */
+const LOST = 0.12;
 const SHAPE = ['sierpinski', 'carpet', 'star'];
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
 /** The turn that looks along a yaw and a pitch, rolled. */
@@ -24,15 +25,17 @@ function turned(yaw, pitch, roll) {
 async function setup(it) {
   const view = await viewer(it.canvas), ask = new URLSearchParams(location.search), FACE = '"Helvetica Neue",Arial,sans-serif';
   const tag = (style) => { const e = Object.assign(document.createElement('div'), { style: `position:fixed;padding:.4em .65em;font:800 clamp(13px,2vmin,19px)/1.2 ${FACE};pointer-events:none;white-space:pre;font-variant-numeric:tabular-nums;${style}` }); document.body.append(e); return e; };
-  const foot = tag('left:3vmin;bottom:3vmin'), pace = tag('left:50%;bottom:3vmin;translate:-50% 0;font-size:clamp(17px,3vmin,30px)');
+  const last = sheet(FACE), foot = tag('left:3vmin;bottom:3vmin'), pace = tag('left:50%;bottom:3vmin;translate:-50% 0;font-size:clamp(17px,3vmin,30px)');
   let g, seed = Number(ask.get('seed')) || Date.now() % 1e6;
 
-  function start() {
+  /** A song from its beginning: this one, or another. */
+  function start(other = false) {
+    if (other) seed = (seed * 48271 + 11) % 2147483647;
     g?.course.list.forEach((r) => r.mesh && view.drop(r.mesh));
     const field = new Field(), score = new Score(seed), course = new Course(field, score, seed), rider = g?.rider ?? new Rider(it, field);
-    seed = (seed * 48271 + 11) % 2147483647; rider.field = field;
+    rider.field = field; last.hide();
     const band = g?.music.band;
-    g = { field, score, course, rider, music: new Conductor(it, score), k: -1, clean: 0, said: '', until: 0, t: 0, held: 0, lost: 0, sec: score.section(0), zoom: 0, spin: 0, shake: 0, seen: -1, cuts: {}, fresh: false, heading: 0 };
+    g = { field, score, course, rider, music: new Conductor(it, score), k: -1, clean: 0, said: '', until: 0, t: 0, lost: 0, face: 1, keyed: 0, wrong: 0, fresh: 0, falls: 0, over: 0, marks: [], sec: score.section(0), zoom: 0, spin: 0, shake: 0, seen: -1, cuts: {}, fresh: false, heading: 0 };
     if (band) { band.hush(); band.begin(); g.music.band = band; }
     rider.put([0, 0, 0], [0, -3, -27], 0, -0.2);
     g.music.begin(0, 3.6); g.music.left = 0.8;
@@ -44,7 +47,7 @@ async function setup(it) {
   /** Seconds until the next landing, as one flies or rides now, and how many of them in the air. */
   function until() {
     const { rider: r, course } = g, p = r.p, v = r.v, here = course.list[g.k], next = course.list[g.k + 1];
-    if (!next) return [0, 0];
+    if (!next) { const w = here?.where(p); return [here ? Math.max(0, here.long - w.s) / Math.max(20, length(v)) + 1 : 1, 1]; }
     const w = here?.where(p);
     if (here && w.s < here.long && Math.abs(w.over) < 3 && r.air < 0.3) {
       const u = length(v), at = here.at(w.s).p[1], out = Math.sqrt(Math.max(100, u * u + 2 * FALL * (at - here.at(here.long).p[1]))), ride = 2 * Math.max(0, here.long - w.s) / (u + out);
@@ -59,26 +62,46 @@ async function setup(it) {
       const kept = told?.kept ?? 1, fair = clamp((length(g.rider.v) / r.u - 0.6) / 0.35, 0, 1);
       if (kept > 0.93) { g.clean++; music.full = Math.min(1, music.full + 0.04 + 0.10 * fair); if (k > 1) say(g.clean > 2 ? `clean  ${g.clean}` : 'clean', 0.8); }
       else { g.clean = 0; music.full = kept > 0.8 ? Math.min(1, music.full + 0.04) : Math.max(0.05, music.full - 0.14); if (kept <= 0.8) { music.dull = 0.7; say('hard landing', 0.8); } }
-      g.shake = 1 - kept + 0.1; g.held++;
-      if (g.held > (it.store.held ?? 0)) it.store.held = g.held;
+      g.marks[k] = Math.max(g.marks[k] ?? 0, music.full); g.shake = 1 - kept + 0.1;
       const sec = g.score.section(k * 2); if (sec !== g.sec) { g.sec = sec; }
-      const [left] = until(); r.took = Math.max(1.5, left); music.begin(k, r.took);
+      const [left] = until(); music.begin(k, Math.max(1.5, left));
     }
   }
-  function again() {
-    const r = g.course.list[Math.max(0, g.k)]; g.k = r.k; g.rider.put(r.again.p, r.again.v, r.again.yaw, clamp(r.at(r.lead).pitch, -0.6, 0.1)); g.lost = 0;
-    const [left] = until(); r.took = Math.max(1.5, left || r.ride + 1); g.music.again(r.k, r.took); g.held = 0; g.clean = 0; g.sec = g.score.section(r.k * 2);
+  /** Back on the ramp one was last on, on the face where the key that is held works. */
+  function again(face = 0) {
+    const r = g.course.list[Math.max(0, g.k)], a = r.again(face || g.face); g.k = r.k; g.face = a.side; g.rider.put(a.p, a.v, a.yaw, clamp(r.at(r.lead).pitch, -0.6, 0.1)); g.lost = 0; g.fresh = 0;
+    const [left] = until(); g.music.again(r.k, Math.max(1.5, left || r.ride + 1)); g.clean = 0; g.sec = g.score.section(r.k * 2); g.marks[r.k] = 0;
   }
 
   function step(dt, h) {
-    const { rider, course, music } = g; g.t += dt;
-    if (h.hit.has('KeyT')) { start(); return; }
-    const told = rider.step(dt, h), p = rider.p;
-    if (rider.body.surf || rider.body.ground) for (let k = Math.max(0, g.k); k <= g.k + 2 && k < course.list.length; k++) { const w = course.list[k].where(p); if (k !== g.k && w.over < 2.2 && w.over > -1.5 && w.s > -1 && w.s < course.list[k].long + 1 && Math.abs(w.x) < course.list[k].run + 1) { landed(k, told); break; } }
+    const { rider, course, music } = g; g.t += dt; g.fresh += dt; g.keyed = faceOf(h);
+    if (h.hit.has('KeyT')) { start(true); return; }
+    if (g.over) { rider.look(h); g.over += dt; music.step(dt, 1, 1); return; }
+    const told = rider.step(dt, h), p = rider.p, touches = rider.body.surf || rider.body.ground;
+    if (touches) for (let k = Math.max(0, g.k); k <= g.k + 2 && k < course.list.length; k++) {
+      const r = course.list[k], w = r.where(p); if (w.over > 2.2 || w.over < -1.5 || w.s < -1 || w.s > r.long + 1 || Math.abs(w.x) > r.run + 1) continue;
+      if (Math.abs(w.x) > 0.6) g.face = Math.sign(w.x);
+      if (k !== g.k) landed(k, told);
+      break;
+    }
     const [left, air] = until(); music.step(dt, left, air);
-    // Lost: under the ramp that was to be met, or nowhere for too long.
-    const next = course.list[Math.min(g.k + 1, course.list.length - 1)], here = course.list[g.k], under = (r) => !r || r.where(p).over < -LOST;
-    if ((under(next) && under(here)) || rider.air > 5 || rider.idle > 0.5) { g.lost += dt; if (g.lost > 0.12) { say('', 0); again(); } } else g.lost = 0;
+    const here = course.list[Math.max(0, g.k)], next = course.list[g.k + 1], w = here.where(p);
+    if (here.k === course.whole - 1 && w.s > here.long) { g.over = 0.001; g.end = { p: rider.eye(), v: rider.v }; music.finish(); it.store.best = Math.max(it.store.best ?? 0, whole()); return; }
+    // Lost is who is under what was to be met next, or slid off the ramp before its end.
+    const sinks = rider.v[1] < 0 && rider.air > 0.1 && (w.over < -1 || w.s > here.long), slid = w.s > 0 && w.s < here.long - 25 && here.under(p);
+    g.lost = sinks && g.fresh > 0.3 && (slid || next?.under(p)) ? g.lost + dt : 0;
+    if (g.lost > LOST || rider.air > 5 || rider.idle > 0.4) { g.falls++; again(g.keyed); }
+  }
+  /** How full each movement was, from 0 to 1, and the whole song. */
+  const filled = () => Array.from({ length: MOVEMENTS }, (_, m) => { const all = Array.from({ length: g.course.whole }, (_2, k) => k).filter((k) => g.score.section(k * 2).m === m); return all.reduce((n, k) => n + (g.marks[k] ?? 0), 0) / all.length; });
+  const whole = () => g.marks.reduce((n, m) => n + (m ?? 0), 0) / g.course.whole;
+
+  /** The key of the face one is on or comes to, whenever another one is held or none. */
+  function hint() {
+    const { rider, course } = g, k = Math.max(0, g.k), here = course.list[k], next = course.list[k + 1], w = here.where(rider.p), air = rider.air > 0.15;
+    const side = air && w.s > here.long && next ? Math.sign(next.where(flight(rider.p, rider.v, 0.8).p).x) || g.face : g.face;
+    if (g.keyed === side || (g.wrong < 0.15 && g.fresh > 4)) return k === 0 && g.t < 5 ? `hold ${keyFor(side)} into the slope and look along it` : '';
+    return `hold ${keyFor(side)} into the slope${k ? '' : ' and look along it'}`;
   }
 
   /** What stands about a phrase: for every sound of it something, where one will be when it is heard. */
@@ -114,9 +137,12 @@ async function setup(it) {
     const { rider, course, music } = g, idle = !it.playing && g.t === 0;
     course.tend(Math.max(0, g.k));
     let more = g.seen !== g.k; g.seen = g.k;
-    for (const r of course.list) { if (!r.mesh && r.pieces.length) r.mesh = view.ramp(r); if (!r.cuts && course.list[r.k + 1]) { r.cuts = build(r); more = true; } if (r.mesh && r.k < g.k - 3) { view.drop(r.mesh); r.mesh = r.cuts = null; } }
+    for (const r of course.list) { if (!r.mesh && r.pieces.length) r.mesh = view.ramp(r, g.score.roll(r.k)); if (!r.cuts && course.list[r.k + 1]) { r.cuts = build(r); more = true; } if (r.mesh && r.k < g.k - 3) { view.drop(r.mesh); r.mesh = r.cuts = null; } }
     if (more) gather(); else g.fresh = false;
     let eye = rider.eye(), yaw = rider.yaw, pitch = rider.pitch;
+    if (g.over) { // The last leap goes on for ever, while the sheet is read.
+      const t = 40 * (1 - Math.exp(-g.over / 12)); eye = [0, 1, 2].map((i) => g.end.p[i] + g.end.v[i] * t * 0.12 + (i === 1 ? -g.over * 0.8 : 0));
+    }
     if (idle) { // Behind the title: slowly up and down beside the first ramps, all layers up.
       g.drift = (g.drift ?? 0) + dt; const t = g.drift, r = course.list[1], k = r.at(r.lead + 14 + 10 * Math.sin(t * 0.11)); eye = add(along(k.p, right(k.yaw), 17 + 3 * Math.sin(t * 0.17)), [0, 7, 0]); yaw = k.yaw - 0.22 + 0.07 * Math.sin(t * 0.13); pitch = -0.10;
       music.beat = t * 1.6; music.full = 1; for (const l of LAYERS) music.level[l] = 1; music.last.kick = Math.floor(music.beat); g.sec = g.score.section(0);
@@ -129,7 +155,7 @@ async function setup(it) {
     const ramps = [];
     for (const r of course.list) {
       if (!r.mesh) continue;
-      const mine = r.k === g.k, secs = r.ride + (course.list[r.k + 1]?.air ?? 1), rate = mine && music.rate ? music.count / Math.max(1, r.took ?? secs) : 8 / secs;
+      const mine = r.k === g.k, secs = r.ride + (course.list[r.k + 1]?.air ?? 1), rate = mine ? music.first : Math.min(1.04, Math.max(0.96, 8 / secs / (g.score.section(r.k * 2).bpm / 60))) * g.score.section(r.k * 2).bpm / 60;
       ramps.push({ mesh: r.mesh, beats: [mine ? music.from : r.k > g.k ? music.next + (r.k - g.k - 1) * 8 : -999, rate, r.u, (r.out - r.u) / Math.max(0.5, r.ride)], lead: r.lead, long: r.long, on: mine || r.k === g.k + 1 ? 1 : 0 });
     }
     const next = course.list[g.k + 1] ?? course.list[0], turn = ((next.yaw - g.heading + Math.PI * 3) % TAU) - Math.PI; g.heading += turn * (1 - Math.exp(-dt * 1.2));
@@ -140,14 +166,17 @@ async function setup(it) {
     const [paper, ink] = pal.map((c) => `rgb(${c.map((x) => Math.round(x * 255))})`), on = it.playing;
     for (const e of [foot, pace]) { e.style.color = paper; e.style.background = on ? ink : 'none'; }
     pace.textContent = on ? String(Math.round(rider.speed)) : '';
-    foot.textContent = on ? `${coming()}\n${'▮'.repeat(LAYERS.filter((l) => music.level[l] > 0.5).length).padEnd(8, '▯')}\n${g.held} held, longest ${it.store.held ?? 0}` : '';
-    it.say(on ? (g.k < 1 && g.t < 6 ? 'hold D into the slope and look along it' : g.k === 1 && g.said === '' ? 'over the ridge the other way: hold A' : g.t < g.until ? g.said : '') : '');
+    foot.textContent = on ? `${['I', 'II', 'III', 'IV', 'finale'][g.sec.m]}   ${coming()}\n${'▮'.repeat(LAYERS.filter((l) => music.level[l] > 0.5).length).padEnd(8, '▯')}\n${Math.max(0, g.k) + 1} of ${course.whole}` : '';
+    g.wrong = g.keyed !== g.face ? g.wrong + dt : 0;
+    it.say(on && !g.over ? hint() || (g.t < g.until ? g.said : '') : '');
+    if (g.over > 1.6 && !last.shown) last.show({ filled: filled(), marks: Array.from({ length: course.whole }, (_, k) => ({ full: g.marks[k] ?? 0, m: g.score.section(k * 2).m, kind: course.kind(k) })), papers: PALETTES, whole: whole(), best: it.store.best, falls: g.falls });
+    if (g.over) { foot.textContent = pace.textContent = ''; foot.style.background = pace.style.background = 'none'; }
     document.getElementById('say').style.cssText = `color:${ink};text-shadow:none;font:800 clamp(18px,3.4vmin,34px)/1.15 ${FACE}`;
   }
   /** What the music goes toward. */
   function coming() {
     const k = Math.max(0, g.k); if (g.sec.kind === 'drop') return 'drop';
-    for (let i = 1; i < 14; i++) if (g.course.kind(k + i) === 'drop') return i === 1 ? 'drop next' : `drop in ${i}`;
+    for (let i = 1; k + i < g.course.whole; i++) if (g.course.kind(k + i) === 'drop') return `drop in ${i * 2} bars`;
     return '';
   }
   /** Three papers a movement, laid otherwise in each section: the drop turns them over as one lands in it. */
@@ -160,8 +189,8 @@ async function setup(it) {
   start();
   // `?from=6` begins at that ramp, `&seed=` with that song.
   const from = Number(ask.get('from')) || 0;
-  const begin = () => { start(); if (from) { while (g.course.list.length < from + 3) g.course.tend(g.course.list.length - 3); g.k = from; again(); g.music.full = 0.8; } };
-  return { start: () => (g.t > 0 ? again() : begin()), step, draw, size: view.size, get state() { return g; } };
+  const begin = () => { start(); if (from) { while (g.course.list.length < from + 3) g.course.tend(g.course.list.length - 3); g.k = from; g.face = g.course.list[from].side; again(); g.music.full = 0.8; } };
+  return { start: () => (g.over || g.t === 0 ? begin() : again(g.keyed)), step, draw, size: view.size, get state() { return g; } };
 }
 
-play({ name: 'Pulse', idea: 'Surf the music. Every landing is a downbeat: ride clean and fast and the track fills up, fall and it is a heartbeat.', keys: [['A D', 'hold into the ramp'], ['Mouse', 'look along it, turn in the air'], ['− =', 'mouse speed'], ['T', 'new song']], setup });
+play({ name: 'Pulse', idea: 'Surf the music. Every landing is a downbeat: ride clean and fast and the track fills up, fall and it is a heartbeat.', keys: [['A D', 'hold into the ramp'], ['Mouse', 'look along it, turn in the air'], ['− =', 'mouse speed'], ['T', 'another song']], setup });

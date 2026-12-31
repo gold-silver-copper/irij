@@ -1,7 +1,7 @@
 // The picture: flat paper colours, three at a time, in hard steps. The ramps
 // are the darkest and sharpest things in it, and carry the beats as lines.
 
-import { cover, COVER, program, settled } from '../shared/gl.js';
+import { bind, cover, COVER, program, settled } from '../shared/gl.js';
 import { normal, right, STEEP } from './surf.js';
 
 const MOST = 2.6e6, TAU = Math.PI * 2;
@@ -18,16 +18,25 @@ const RAMP_V = `${PAPER} uniform vec3 base; in vec4 at; in float x; in vec3 n; o
  * `beats`: the first beat, how many a second, the speed one comes with and what is gained a second.
  * So a place on the ramp is a time, a line across it is a beat, and one is over it on that beat.
  */
-const RAMP_F = `${PAPER} uniform vec4 beats; uniform float now, lead, whole, on; in float s, across, over; in vec3 p; out vec4 o;
+const RAMP_F = `${PAPER} uniform vec4 beats; uniform float now, lead, whole, on, wide; uniform sampler2D notes; in float s, across, over; in vec3 p; out vec4 o;
 void main() {
   float far = length(p), d = max(0.0, s - lead), a = beats.w, t = abs(a) < 0.05 ? d / beats.z : (sqrt(max(1.0, beats.z * beats.z + 2.0 * a * d)) - beats.z) / a;
   float b = t * beats.y, w = fwidth(b), x = abs(across), xw = fwidth(across);
   bool top = over > 0.0;
   vec3 ink = across > 0.0 ? pal[1] : mix(pal[1], pal[0], 0.20); if (!top) ink = mix(pal[1], pal[0], 0.36);
   vec3 c = ink, line = pal[0]; float hold = s < lead ? 0.0 : 1.0;
+  // The score is printed on it: kicks as half suns at the foot, bass and melody as bars, a wave under the ridge. What sounds just now lights up.
+  float clear = hold * smoothstep(0.055, 0.02, w) * (top ? 1.0 : 0.0), t16 = b * 16.0, stride = sqrt(max(1.0, beats.z * beats.z + 2.0 * a * d)) / beats.y, print = 0.0, sung = 0.0;
+  if (clear > 0.0 && b < 8.0) {
+    float y = (0.90 - x) / 0.74 * 13.0, row = floor(y), in_ = abs(fract(y) - 0.5);
+    if (y > 0.0 && y < 13.0) { float v = texelFetch(notes, ivec2(int(t16), int(row) + 3), 0).r; print = v * step(in_, row < 4.0 ? 0.42 : 0.36); sung = print * smoothstep(0.30, 0.05, abs(b + beats.x - now)); }
+    for (int i = -1; i < 2; i++) { float k = floor(b * 2.0 + 0.5) * 0.5 + float(i) * 0.5; if (k < 0.0 || k > 7.9) continue; float v = texelFetch(notes, ivec2(int(k * 16.0 + 0.5), 0), 0).r, r = length(vec2((b - k) * stride, (0.97 - x) * wide)); print = max(print, v * step(r, 2.7) * step(1.3, r) + v * step(r, 0.8)); }
+    float f = fract(b), wave = 0.055 * exp(-f * 2.6) * abs(sin(b * 44.0)) + 0.004; print = max(print, step(abs(x - 0.105), wave));
+  }
+  c = mix(c, line, 0.23 * clear * print); c = mix(c, pal[2], 0.80 * clear * sung * on);
   // Quarters fine, beats plain, downbeats broad.
   float q = abs(fract(b * 4.0 + 0.5) - 0.5) / 4.0, one = abs(fract(b + 0.5) - 0.5), bar = abs(fract(b / 4.0 + 0.5) - 0.5) * 4.0, show = smoothstep(0.35, 0.10, w);
-  c = mix(c, line, 0.30 * hold * smoothstep(w, 0.0, q - 0.008) * smoothstep(0.12, 0.03, w));
+  c = mix(c, line, 0.26 * hold * smoothstep(w, 0.0, q - 0.008) * smoothstep(0.12, 0.03, w));
   float hit = on * step(abs(b + beats.x - now), 0.5), passed = beats.x + b < now - 0.5 ? 1.0 : 0.0;
   c = mix(c, mix(line, pal[2], hit * step(0.3, kick)), hold * show * smoothstep(w, 0.0, one - 0.022) * (passed > 0.5 ? 0.45 : 1.0));
   c = mix(c, pal[2], hold * smoothstep(w, 0.0, bar - 0.055));
@@ -89,20 +98,23 @@ export async function viewer(canvas) {
   let scale = 1, late = 0, calm = 0;
   return {
     size: () => [canvas.width, canvas.height],
-    /** A ramp on the card, its corners told from its first knot. */
-    ramp(r) {
+    /** A ramp on the card, its corners told from its first knot, and the `roll` that is printed on it. */
+    ramp(r, roll) {
       const v = [], base = r.knots[0].p, put = (k, x, side) => { const o = right(k.yaw), w = r.run * x; v.push(k.p[0] - base[0] + o[0] * w, k.p[1] - base[1] - Math.abs(w) * STEEP, k.p[2] - base[2] + o[2] * w, k.s, x, ...normal(k.yaw, k.pitch, side)); };
       for (let i = 1; i < r.knots.length; i++) for (const side of [1, -1]) { const a = r.knots[i - 1], b = r.knots[i], t = [[a, 0], [b, 0], [b, side], [a, 0], [b, side], [a, side]]; t.forEach(([k, x]) => put(k, x, side)); }
       const m = { vao: gl.createVertexArray(), b: gl.createBuffer(), n: v.length / 8, base };
       gl.bindVertexArray(m.vao); gl.bindBuffer(gl.ARRAY_BUFFER, m.b); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(v), gl.STATIC_DRAW);
-      gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 4, gl.FLOAT, false, 32, 0); gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 1, gl.FLOAT, false, 32, 16); gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 3, gl.FLOAT, false, 32, 20); gl.bindVertexArray(null);
+      gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 4, gl.FLOAT, false, 32, 0); gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 1, gl.FLOAT, false, 32, 16); gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 3, gl.FLOAT, false, 32, 20);
+      m.wide = r.wide; m.notes = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, m.notes); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1); gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, 128, 16, 0, gl.RED, gl.UNSIGNED_BYTE, roll);
+      for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.NEAREST], [gl.TEXTURE_MAG_FILTER, gl.NEAREST], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
+      gl.bindVertexArray(null);
       return m;
     },
-    drop(m) { gl.deleteBuffer(m.b); gl.deleteVertexArray(m.vao); },
+    drop(m) { gl.deleteTexture(m.notes); gl.deleteBuffer(m.b); gl.deleteVertexArray(m.vao); },
     /** `s`: view, eye, dt, now (beat), pal, lev, env, kick, ramps [{ mesh, beats, lead, long, on }], cuts { name: [Float32Array, n] }, and what the backdrop is asked. */
     draw(s) {
       late = s.dt > 0.0205 ? late + 1 : Math.max(0, late - 0.25); calm = s.dt < 0.0175 ? calm + 1 : 0;
-      if (late > 24 && scale > 0.55) { scale *= 0.88; late = calm = 0; } else if (calm > 900 && scale < 1) { scale = Math.min(1, scale * 1.08); calm = 0; }
+      if (late > 24 && scale > 0.55) { scale *= 0.88; late = calm = 0; } else if (calm > 200 && scale < 1) { scale = Math.min(1, scale * 1.13); calm = 0; }
       const w = canvas.clientWidth * devicePixelRatio, h = canvas.clientHeight * devicePixelRatio, k = Math.min(1, Math.sqrt(MOST / (w * h))) * scale, W = Math.max(16, Math.round(w * k)), H = Math.max(16, Math.round(h * k));
       if (canvas.width !== W || canvas.height !== H) { canvas.width = W; canvas.height = H; }
       gl.viewport(0, 0, W, H); gl.clear(gl.DEPTH_BUFFER_BIT); gl.disable(gl.DEPTH_TEST);
@@ -112,7 +124,7 @@ export async function viewer(canvas) {
       const c = use(P.cut); gl.uniform1fv(c.lev, s.lev); gl.uniform1fv(c.env, s.env);
       for (const [name, [data, n]] of Object.entries(s.cuts)) { if (!n) continue; const m = cuts[name]; gl.bindVertexArray(m.vao); gl.bindBuffer(gl.ARRAY_BUFFER, m.each); if (s.fresh) gl.bufferData(gl.ARRAY_BUFFER, data, gl.DYNAMIC_DRAW); gl.drawArraysInstanced(gl.TRIANGLES, 0, m.n, n); }
       const r = use(P.ramp);
-      for (const it of s.ramps) { gl.uniform3f(r.base, it.mesh.base[0] - s.eye[0], it.mesh.base[1] - s.eye[1], it.mesh.base[2] - s.eye[2]); gl.uniform4f(r.beats, ...it.beats); gl.uniform1f(r.lead, it.lead); gl.uniform1f(r.whole, it.long); gl.uniform1f(r.on, it.on); gl.bindVertexArray(it.mesh.vao); gl.drawArrays(gl.TRIANGLES, 0, it.mesh.n); }
+      for (const it of s.ramps) { gl.uniform3f(r.base, it.mesh.base[0] - s.eye[0], it.mesh.base[1] - s.eye[1], it.mesh.base[2] - s.eye[2]); gl.uniform4f(r.beats, ...it.beats); gl.uniform1f(r.lead, it.lead); gl.uniform1f(r.whole, it.long); gl.uniform1f(r.on, it.on); gl.uniform1f(r.wide, it.mesh.wide); bind(gl, r, { notes: it.mesh.notes }); gl.bindVertexArray(it.mesh.vao); gl.drawArrays(gl.TRIANGLES, 0, it.mesh.n); }
       gl.bindVertexArray(null);
     },
   };

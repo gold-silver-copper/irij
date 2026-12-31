@@ -1,6 +1,7 @@
 // The score: bar after bar, made from one seed. Nothing here knows of sound or
 // of ramps; both are read from it. Times are in beats, already swung. Two bars
-// are a phrase, and a phrase is a ramp and the flight from it.
+// are a phrase, and a phrase is a ramp and the flight from it. A song is four
+// movements, each with its climb and its drop, and a finale: about three minutes.
 
 export function random(seed) {
   let s = seed >>> 0;
@@ -8,9 +9,11 @@ export function random(seed) {
 }
 
 const MINOR = [0, 2, 3, 5, 7, 8, 10];
-/** What a movement goes through: sections and their bars. The first gets to its drop sooner. */
-const FIRST = [['groove', 4], ['build', 4], ['drop', 8], ['break', 4], ['groove', 4], ['build', 4], ['drop', 12]];
-const LATER = [['groove', 8], ['build', 4], ['drop', 8], ['break', 6], ['build', 4], ['drop', 12]];
+/** What a movement goes through: sections and their bars, and what the last one does. */
+const MOVEMENT = [['groove', 4], ['build', 4], ['drop', 8], ['break', 4]], FINALE = [['build', 4], ['drop', 12]];
+export const MOVEMENTS = 5;
+/** The beats a minute of each section, and how much each movement is faster than the one before. */
+const TEMPO = { groove: 123, build: 125, drop: 129, break: 121 }, FASTER = 1;
 /** Roots of the harmony by degree, two bars each: all of them come home. */
 const ROUNDS = [[0, 5, 2, 6], [0, 3, 5, 4], [0, 5, 3, 6], [0, 2, 5, 3], [5, 6, 0, 2]];
 const AWAY = [[5, 6, 0, 2], [3, 5, 0, 4], [5, 2, 3, 4]];
@@ -25,20 +28,20 @@ const pick = (r, list) => list[Math.floor(r() * list.length)];
 export const SPAN = 4;
 
 export class Score {
-  constructor(seed) { this.seed = seed; this.bars = []; this.voicing = null; this.sections = []; this.movements = 0; this.end = 0; }
+  constructor(seed) { this.seed = seed; this.bars = []; this.voicing = null; this.sections = []; this.movements = 0; this.end = 0; while (this.movements < MOVEMENTS) this.extend(); this.phrases = this.end / 2; }
   /** One more movement. */
   extend() {
     const m = this.movements++, r = random(this.seed + m * 7717), root = ROOTS[(m + (this.seed % 5)) % 5], round = pick(r, ROUNDS.slice(0, 4)), away = pick(r, AWAY);
     const bass = [pick(r, BASS.groove), pick(r, BASS.drop), pick(r, BASS.drop)], swing = 0.10 + r() * 0.16;
     const tunes = [0, 1, 2].map(() => this.tune(r));
     let drops = 0;
-    for (const [kind, long] of m ? LATER : FIRST) {
-      this.sections.push({ kind, from: this.end, long, m, root, swing, round: kind === 'break' ? away : round, bass: kind === 'drop' ? bass[1 + drops % 2] : bass[0], tune: tunes[kind === 'break' ? 2 : drops % 2], seed: this.seed + this.end * 131, drops, n: this.sections.length, fold: [6, 4, 3, 5, 8, 6, 5][this.sections.length % 7] });
+    for (const [kind, long] of m === MOVEMENTS - 1 ? FINALE : MOVEMENT) {
+      this.sections.push({ kind, from: this.end, long, m, bpm: TEMPO[kind] + m * FASTER, root, swing, round: kind === 'break' ? away : round, bass: kind === 'drop' ? bass[1 + m % 2] : bass[0], tune: tunes[kind === 'break' ? 2 : kind === 'drop' ? 1 : 0], seed: this.seed + this.end * 131, drops, n: this.sections.length, fold: [6, 4, 3, 5, 8, 6, 5][this.sections.length % 7] });
       if (kind === 'drop') drops++;
       this.end += long;
     }
   }
-  section(bar) { while (bar >= this.end) this.extend(); let i = this.sections.length - 1; while (this.sections[i].from > bar) i--; return this.sections[i]; }
+  section(bar) { let i = this.sections.length - 1; while (this.sections[i].from > bar) i--; return this.sections[i]; }
 
   /** Eight bars of melody as scale degrees: a call and an answer, twice, a turn of them, and something else. */
   tune(r) {
@@ -117,5 +120,17 @@ export class Score {
     for (let k = 0; k < 16; k++) if (kind !== 'break' || k % 2 === 0) { const v = this.voicing, j = [0, 1, 2, 3, 2, 1, 3, 2][(k + i) % 8]; b.arp.push({ b: swung(k), m: v[j] + 12, loud: k % 3 ? 0.55 : 1, i: k }); }
 
     return b;
+  }
+  /**
+   * Phrase `k` as a sheet to be printed on its ramp: sixteen cells a beat along, sixteen lines
+   * up: the kicks on the first, the claps on the next, then the bass, and over it the melody.
+   */
+  roll(k) {
+    const W = 128, out = new Uint8Array(W * 16), from = k * 8, bars = [0, 1].map((i) => this.bar(Math.min(this.end - 1, k * 2 + i))), all = (f) => bars.flatMap(f), put = (b, long, y) => { const a = Math.round((b - from) * 16); for (let x = a; x < Math.min(W, a + Math.max(2, Math.round(long * 16))); x++) if (x >= 0) out[Math.max(0, Math.min(15, y)) * W + x] = 255; };
+    for (const e of all((b) => b.kicks)) put(e.b, 0.1, 0);
+    for (const e of all((b) => b.claps)) put(e.b, 0.1, 1);
+    const lines = (list, low, high) => { const m = list.map((e) => e.m), a = Math.min(...m), z = Math.max(...m, a + 1); for (const e of list) put(e.b, Math.max(0.2, e.long * 0.85), low + Math.round((e.m - a) / (z - a) * (high - low))); };
+    lines(all((b) => b.bass), 3, 6); lines(all((b) => b.notes), 8, 15);
+    return out;
   }
 }

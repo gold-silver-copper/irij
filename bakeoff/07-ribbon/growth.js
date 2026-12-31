@@ -20,11 +20,14 @@ function leaned(d, lean, round) {
   return unit(along(mul(d, Math.cos(lean)), s, Math.sin(lean)));
 }
 
+/** Whether what is made is to be seen from afar only: branches with two sides, and a flower one leaf. */
+let coarse = false;
 class Plant {
   constructor() { this.data = []; }
   corner(a, b, n, r, t, kind) { this.data.push(a[0], a[1], a[2], b[0], b[1], b[2], n[0], n[1], n[2], r, t, kind); }
   branch(a, b, r0, r1, t0, t1, sides = 3, kind = WOOD) {
     const d = unit(sub(b, a)); if (!d) return;
+    if (coarse) sides = 2;
     const [u, v] = across(d), side = (i) => add(mul(u, Math.cos((i / sides) * TAU)), mul(v, Math.sin((i / sides) * TAU)));
     for (let i = 0; i < sides; i++) {
       const p = side(i), q = side(i + 1);
@@ -34,6 +37,7 @@ class Plant {
   }
   flower(at, d, size, t, petals = 5, kind = PETAL, cup = 0.35) {
     const [u, v] = across(d);
+    if (coarse && kind === PETAL) { for (const n of [mul(u, -0.62), mul(v, 0.9), mul(u, 0.62)]) this.corner(at, at, n, size, t, kind); return; }
     for (let i = 0; i < petals; i++) {
       const way = (k, out, up) => along(mul(add(mul(u, Math.cos(((i + k) / petals) * TAU)), mul(v, Math.sin(((i + k) / petals) * TAU))), out), d, up);
       const l = way(-0.3, 0.62, cup * 0.5), r = way(0.3, 0.62, cup * 0.5), tip = way(0, 1, cup);
@@ -204,6 +208,7 @@ function lightFlower() {
 }
 export const SMALL = ['fern', 'umbel', 'crystal', 'islet'];
 export function species() {
-  const r = random(5);
-  return { fern: fern(r), umbel: umbel(r), crystal: crystal(r), islet: islet(r), lotus: lotus(), reed: reed(r), light: lightFlower() };
+  coarse = true; const far = random(5), light = { fernFar: fern(far), umbelFar: umbel(far), crystalFar: crystal(far), isletFar: islet(far) };
+  coarse = false; const r = random(5);
+  return { ...light, fern: fern(r), umbel: umbel(r), crystal: crystal(r), islet: islet(r), lotus: lotus(), reed: reed(r), light: lightFlower() };
 }
